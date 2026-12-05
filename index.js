@@ -21,21 +21,9 @@ function nextGraphemeClusterSize(s, ts, start) {
 		const curr = ts[i + 0];
 		const next = ts[i + 1];
 
-		// GB9c: \p{InCB=Consonant} [ \p{InCB=Extend} \p{InCB=Linker} ]* \p{InCB=Linker} [ \p{InCB=Extend} \p{InCB=Linker} ]* × \p{InCB=Consonant}
-		switch (s.gb9c) {
-			case 0:
-				if (is(curr, types.InCB_Consonant)) s.gb9c = 1;
-				break;
-			case 1:
-				if (is(curr, types.InCB_Extend)) s.gb9c = 1;
-				else if (is(curr, types.InCB_Linker)) s.gb9c = 2;
-				else s.gb9c = is(curr, types.InCB_Consonant) ? 1 : 0;
-				break;
-			case 2:
-				if (is(curr, types.InCB_Extend | types.InCB_Linker)) s.gb9c = 2;
-				else s.gb9c = is(curr, types.InCB_Consonant) ? 1 : 0;
-				break;
-		}
+		// GB9c: \p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}
+		if (is(curr, types.InCB_Linker)) s.gb9c = 1;
+		else if (!is(curr, types.InCB_Extend)) s.gb9c = 0;
 
 		// GB11: \p{Extended_Pictographic} Extend* ZWJ x \p{Extended_Pictographic}
 		switch (s.gb11) {
@@ -117,8 +105,8 @@ function nextGraphemeClusterSize(s, ts, start) {
 		if (is(curr, types.Prepend)) {
 			continue;
 		}
-		// GB9c: \p{InCB=Consonant} [ \p{InCB=Extend} \p{InCB=Linker} ]* \p{InCB=Linker} [ \p{InCB=Extend} \p{InCB=Linker} ]* × \p{InCB=Consonant}
-		if (is(next, types.InCB_Consonant) && s.gb9c === 2) {
+		// GB9c: \p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}
+		if (is(next, types.InCB_Consonant) && s.gb9c === 1) {
 			continue;
 		}
 		// GB11: \p{Extended_Pictographic} Extend* ZWJ x \p{Extended_Pictographic}

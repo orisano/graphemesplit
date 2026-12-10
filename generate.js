@@ -1,125 +1,88 @@
 const fs = require("fs");
 const https = require("https");
-const stream = require("stream");
+const path = require("path");
 
-const linesStream = require("@orisano/lines-stream");
-const UnicodeTrieBuilder = require("unicode-trie/builder");
-
+const generate = require("./generate-automata");
 const types = require("./types");
 
-function parseLine() {
-	return new stream.Transform({
-		decodeStrings: false,
-		readableObjectMode: true,
+const version = "18.0.0";
+const sources = [
+  ["auxiliary/GraphemeBreakProperty.txt", (property) => types[property]],
+  [
+    "DerivedCoreProperties.txt",
+    (property, value) => (property === "InCB" ? types["InCB_" + value] : 0),
+  ],
+  [
+    "emoji/emoji-data.txt",
+    (property) => (property === "Extended_Pictographic" ? types[property] : 0),
+  ],
+];
 
-		transform(line, encoding, callback) {
-			const body = line.split("#")[0];
-			if (body.trim().length === 0) {
-				callback();
-				return;
-			}
-			const [rawRange, type, val] = body.split(";").map((x) => x.trim());
-			const range = rawRange.split("..").map((x) => parseInt(x, 16));
-			if (range.length > 1) {
-				this.push({ start: range[0], end: range[1], type, val });
-			} else {
-				this.push({ start: range[0], end: range[0], type, val });
-			}
-			callback();
-		},
-	});
+function download(file) {
+  return new Promise((resolve, reject) => {
+    https
+      .get(
+        `https://www.unicode.org/Public/${version}/ucd/${file}`,
+        (response) => {
+          if (response.statusCode !== 200) {
+            response.resume();
+            reject(new Error(`${file} returned HTTP ${response.statusCode}`));
+            return;
+          }
+          response.setEncoding("utf8");
+          let text = "";
+          response.on("data", (chunk) => {
+            text += chunk;
+          });
+          response.on("end", () => resolve(text));
+          response.on("error", reject);
+        }
+      )
+      .on("error", reject);
+  });
 }
 
-https.get(
-	"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakProperty.txt",
-	(res) => {
-		const { statusCode } = res;
-		if (statusCode !== 200) {
-			console.error(`failed to request: ${statusCode}`);
-			res.resume();
-			return;
-		}
+function readRanges(text, maskFor) {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const body = line.split("#", 1)[0].trim();
+    if (!body) return [];
+    const [range, property, value] = body
+      .split(";")
+      .map((field) => field.trim());
+    const mask = maskFor(property, value);
+    if (mask === undefined)
+      throw new Error(`Unknown Unicode property in ${body}`);
+    if (mask === 0) return [];
+    const [start, end = start] = range
+      .split("..")
+      .map((code) => Number.parseInt(code, 16));
+    return [[start, end, mask]];
+  });
+}
 
-		const trie = new UnicodeTrieBuilder(types.Other);
-		res
-			.setEncoding("utf8")
-			.pipe(linesStream())
-			.pipe(parseLine())
-			.on("data", ({ start, end, type }) => {
-				trie.setRange(start, end, types[type]);
-			})
-			.on("end", () => {
-				fs.writeFileSync(
-					"./typeTrie.json",
-					JSON.stringify({
-						data: trie.toBuffer().toString("base64"),
-					}),
-				);
-			});
-	},
-);
+async function main() {
+  const local = process.argv[2];
+  const ranges = (
+    await Promise.all(
+      sources.map(async ([file, maskFor]) => {
+        const text = local
+          ? fs.readFileSync(path.join(local, file), "utf8")
+          : await download(file);
+        const ranges = readRanges(text, maskFor);
+        if (!ranges.length)
+          throw new Error(`No Unicode properties found in ${file}`);
+        return ranges;
+      })
+    )
+  ).flat();
+  generate(ranges);
+  fs.writeFileSync(
+    path.join(__dirname, "unicode-properties.json"),
+    JSON.stringify(ranges) + "\n"
+  );
+}
 
-https.get(
-	"https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt",
-	(res) => {
-		const { statusCode } = res;
-		if (statusCode !== 200) {
-			console.error(`failed to request: ${statusCode}`);
-			res.resume();
-			return;
-		}
-		const trie = new UnicodeTrieBuilder();
-		const valMap = {
-			Linker: types.InCB_Linker,
-			Consonant: types.InCB_Consonant,
-			Extend: types.InCB_Extend,
-		};
-		res
-			.setEncoding("utf8")
-			.pipe(linesStream())
-			.pipe(parseLine())
-			.on("data", ({ start, end, type, val }) => {
-				if (type === "InCB") {
-					trie.setRange(start, end, valMap[val]);
-				}
-			})
-			.on("end", () => {
-				fs.writeFileSync(
-					"./inCB.json",
-					JSON.stringify({
-						data: trie.toBuffer().toString("base64"),
-					}),
-				);
-			});
-	},
-);
-
-https.get(
-	"https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt",
-	(res) => {
-		const { statusCode } = res;
-		if (statusCode !== 200) {
-			console.error(`failed to request: ${statusCode}`);
-			res.resume();
-			return;
-		}
-
-		const trie = new UnicodeTrieBuilder();
-		res
-			.setEncoding("utf8")
-			.pipe(linesStream())
-			.pipe(parseLine())
-			.on("data", ({ start, end, type }) => {
-				if (type === "Extended_Pictographic")
-					trie.setRange(start, end, types.Extended_Pictographic);
-			})
-			.on("end", () => {
-				fs.writeFileSync(
-					"./extPict.json",
-					JSON.stringify({
-						data: trie.toBuffer().toString("base64"),
-					}),
-				);
-			});
-	},
-);
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

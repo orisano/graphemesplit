@@ -1,156 +1,175 @@
-const types = require("./types");
-const typeTrieData = require("./typeTrie.json").data;
-const extPictData = require("./extPict.json").data;
-const inCBData = require("./inCB.json").data;
+const {
+  symbolOf,
+  nonSimpleUnit,
+  symbolCount,
+  forward,
+  reversePair,
+  reverseStep,
+  reverseFinish,
+  riOdd,
+  riRun,
+} = require("./automata");
 
-const UnicodeTrie = require("unicode-trie");
-const Base64 = require("js-base64").Base64;
-
-const typeTrie = new UnicodeTrie(Base64.toUint8Array(typeTrieData));
-const extPict = new UnicodeTrie(Base64.toUint8Array(extPictData));
-const inCB = new UnicodeTrie(Base64.toUint8Array(inCBData));
-
-function is(type, bit) {
-	return (type & bit) !== 0;
+function codePointBefore(str, end) {
+  const low = str.charCodeAt(end - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && end >= 2) {
+    const high = str.charCodeAt(end - 2);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return 0x10000 + (high - 0xd800) * 0x400 + (low - 0xdc00);
+    }
+  }
+  return low;
 }
 
-function nextGraphemeClusterSize(s, ts, start) {
-	const L = ts.length;
-
-	for (let i = start; i + 1 < L; i++) {
-		const curr = ts[i + 0];
-		const next = ts[i + 1];
-
-		// GB9c: \p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}
-		if (is(curr, types.InCB_Linker)) s.gb9c = 1;
-		else if (!is(curr, types.InCB_Extend)) s.gb9c = 0;
-
-		// GB11: \p{Extended_Pictographic} Extend* ZWJ x \p{Extended_Pictographic}
-		switch (s.gb11) {
-			case 0:
-				if (is(curr, types.Extended_Pictographic)) s.gb11 = 1;
-				break;
-			case 1:
-				if (is(curr, types.Extend)) s.gb11 = 1;
-				else if (is(curr, types.ZWJ)) s.gb11 = 2;
-				else s.gb11 = is(curr, types.Extended_Pictographic) ? 1 : 0;
-				break;
-			case 2:
-				s.gb11 = is(curr, types.Extended_Pictographic) ? 1 : 0;
-				break;
-		}
-
-		// GB12: sot (RI RI)* RI × RI
-		switch (s.gb12) {
-			case 0:
-				if (is(curr, types.Regional_Indicator)) s.gb12 = 1;
-				else s.gb12 = -1;
-				break;
-			case 1:
-				if (is(curr, types.Regional_Indicator)) s.gb12 = 0;
-				else s.gb12 = -1;
-				break;
-		}
-
-		// GB13: [^RI] (RI RI)* RI × RI
-		switch (s.gb13) {
-			case 0:
-				if (!is(curr, types.Regional_Indicator)) s.gb13 = 1;
-				break;
-			case 1:
-				if (is(curr, types.Regional_Indicator)) s.gb13 = 2;
-				else s.gb13 = 1;
-				break;
-			case 2:
-				s.gb13 = 1;
-				break;
-		}
-
-		// GB3: CR x LF
-		if (is(curr, types.CR) && is(next, types.LF)) {
-			continue;
-		}
-		// GB4: (Control | CR | LF) ÷
-		if (is(curr, types.Control | types.CR | types.LF)) {
-			return i + 1 - start;
-		}
-		// GB5: ÷ (Control | CR | LF)
-		if (is(next, types.Control | types.CR | types.LF)) {
-			return i + 1 - start;
-		}
-		// GB6: L x (L | V | LV | LVT)
-		if (
-			is(curr, types.L) &&
-			is(next, types.L | types.V | types.LV | types.LVT)
-		) {
-			continue;
-		}
-		// GB7: (LV | V) x (V | T)
-		if (is(curr, types.LV | types.V) && is(next, types.V | types.T)) {
-			continue;
-		}
-		// GB8: (LVT | T) x T
-		if (is(curr, types.LVT | types.T) && is(next, types.T)) {
-			continue;
-		}
-		// GB9: x (Extend | ZWJ)
-		if (is(next, types.Extend | types.ZWJ)) {
-			continue;
-		}
-		// GB9a: x SpacingMark
-		if (is(next, types.SpacingMark)) {
-			continue;
-		}
-		// GB9b: Prepend x
-		if (is(curr, types.Prepend)) {
-			continue;
-		}
-		// GB9c: \p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}
-		if (is(next, types.InCB_Consonant) && s.gb9c === 1) {
-			continue;
-		}
-		// GB11: \p{Extended_Pictographic} Extend* ZWJ x \p{Extended_Pictographic}
-		if (is(next, types.Extended_Pictographic) && s.gb11 === 2) {
-			continue;
-		}
-		// GB12: sot (RI RI)* RI x RI
-		if (is(next, types.Regional_Indicator) && s.gb12 === 1) {
-			continue;
-		}
-		// GB13: [^RI] (RI RI)* RI x RI
-		if (is(next, types.Regional_Indicator) && s.gb13 === 2) {
-			continue;
-		}
-		// GB999: Any ÷ Any
-		return i + 1 - start;
-	}
-	return L - start;
+function splitSimple(str) {
+  return str.includes("\r\n") ? str.match(/\r\n|[\s\S]/g) : str.split("");
 }
 
-module.exports = function split(str) {
-	const graphemeClusters = [];
+function split(str, limit = -1) {
+  const end = str.length;
+  if (end === 0 || limit === 0) return [];
+  if ((limit < 0 || limit >= end) && !nonSimpleUnit.test(str)) {
+    return splitSimple(str);
+  }
+  const clusters = [];
 
-	const map = [0];
-	const ts = [];
-	for (let i = 0; i < str.length; ) {
-		const code = str.codePointAt(i);
-		ts.push(typeTrie.get(code) | extPict.get(code) | inCB.get(code));
-		i += code > 65535 ? 2 : 1;
-		map.push(i);
-	}
-	const s = {
-		gb9c: 0,
-		gb11: 0,
-		gb12: 0,
-		gb13: 0,
-	};
-	for (let offset = 0; offset < ts.length; ) {
-		const size = nextGraphemeClusterSize(s, ts, offset);
-		const start = map[offset];
-		const end = map[offset + size];
-		graphemeClusters.push(str.slice(start, end));
-		offset += size;
-	}
+  const first = str.codePointAt(0);
+  let row = forward[symbolOf(first)] >>> 1;
+  let start = 0;
+  for (let offset = first > 0xffff ? 2 : 1; offset < end; ) {
+    const code = str.codePointAt(offset);
+    const entry = forward[row + symbolOf(code)];
+    if (entry & 1) {
+      clusters.push(str.slice(start, offset));
+      if (clusters.length === limit) return clusters;
+      start = offset;
+    }
+    row = entry >>> 1;
+    offset += code > 0xffff ? 2 : 1;
+  }
+  clusters.push(str.slice(start));
+  return clusters;
+}
 
-	return graphemeClusters;
-};
+function count(str) {
+  const end = str.length;
+  if (!nonSimpleUnit.test(str)) {
+    let total = end;
+    for (
+      let crlf = str.indexOf("\r\n");
+      crlf !== -1;
+      crlf = str.indexOf("\r\n", crlf + 2)
+    ) {
+      total--;
+    }
+    return total;
+  }
+
+  let row = 0;
+  let total = 0;
+  for (let offset = 0; offset < end; ) {
+    const code = str.codePointAt(offset);
+    const entry = forward[row + symbolOf(code)];
+    total += entry & 1;
+    row = entry >>> 1;
+    offset += code > 0xffff ? 2 : 1;
+  }
+  return total;
+}
+
+function utf8Width(code) {
+  if (code <= 0x7f) return 1;
+  if (code <= 0x7ff) return 2;
+  // Lone surrogates encode as the three-byte replacement character.
+  return code <= 0xffff ? 3 : 4;
+}
+
+const nonAscii = /[^\x00-\x7f]/;
+
+function truncateUtf8(str, maxBytes) {
+  if (maxBytes <= 0) return "";
+  const end = str.length;
+  if (maxBytes >= end * 3) return str;
+  // A full ASCII check examines at most twice the budget on this path.
+  if (maxBytes >= end / 2 && !nonAscii.test(str)) {
+    if (maxBytes >= end) return str;
+    const offset = Math.floor(maxBytes);
+    const crlf =
+      str.charCodeAt(offset - 1) === 13 && str.charCodeAt(offset) === 10;
+    return str.slice(0, offset - (crlf ? 1 : 0));
+  }
+
+  let row = 0;
+  let lastBoundary = 0;
+  let remaining = maxBytes;
+  for (let offset = 0; offset < end; ) {
+    const code = str.codePointAt(offset);
+    const entry = forward[row + symbolOf(code)];
+    if (entry & 1) lastBoundary = offset;
+    remaining -= utf8Width(code);
+    if (remaining < 0) return str.slice(0, lastBoundary);
+    row = entry >>> 1;
+    offset += code > 0xffff ? 2 : 1;
+  }
+  return str;
+}
+
+function resolveReverse(str, offset, state) {
+  while (offset > 0 && state > 1) {
+    const code = codePointBefore(str, offset);
+    state = reverseStep[state * symbolCount + symbolOf(code)];
+    offset -= code > 0xffff ? 2 : 1;
+  }
+  return reverseFinish[state];
+}
+
+function splitReverse(str, limit = -1) {
+  let end = str.length;
+  if (end === 0 || limit === 0) return [];
+  if ((limit < 0 || limit >= end) && !nonSimpleUnit.test(str)) {
+    return splitSimple(str);
+  }
+  const clusters = [];
+
+  const last = codePointBefore(str, end);
+  let right = symbolOf(last);
+  let offset = end - (last > 0xffff ? 2 : 1);
+  let riStart = end;
+  let riBreak = 0;
+
+  while (offset > 0) {
+    const code = codePointBefore(str, offset);
+    const left = symbolOf(code);
+    const leftOffset = offset - (code > 0xffff ? 2 : 1);
+    let boundary = reversePair[right * symbolCount + left];
+    if (boundary === riOdd) {
+      // Discover the left end of this RI run once. Each subsequent RI
+      // pair in the run removes one RI from the prefix and flips parity.
+      if (offset <= riStart) {
+        const run = riRun(str, leftOffset, codePointBefore);
+        riStart = Math.floor(run / 2);
+        riBreak = run & 1;
+      }
+      boundary = riBreak;
+      riBreak ^= 1;
+    } else if (boundary > 1) {
+      boundary = resolveReverse(str, leftOffset, boundary);
+    }
+    if (boundary) {
+      clusters.push(
+        end === offset + 1 ? str.charAt(offset) : str.slice(offset, end)
+      );
+      if (clusters.length === limit) return clusters.reverse();
+      end = offset;
+    }
+    right = left;
+    offset = leftOffset;
+  }
+  clusters.push(str.slice(0, end));
+  return clusters.reverse();
+}
+
+module.exports = split;
+module.exports.splitReverse = splitReverse;
+module.exports.count = count;
+module.exports.truncateUtf8 = truncateUtf8;

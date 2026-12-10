@@ -1,54 +1,207 @@
-const assert = require("assert");
+const assert = require("assert").strict;
+const fs = require("fs");
 const https = require("https");
-const stream = require("stream");
+const readline = require("readline");
+const split = require("./");
 
-const linesStream = require("@orisano/lines-stream");
+const testURL =
+  "https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt";
 
-const graphemesplit = require("./");
+function check(input, expected, description) {
+  assert.deepStrictEqual(split(input), expected, `forward: ${description}`);
+  assert.deepStrictEqual(
+    split.splitReverse(input),
+    expected,
+    `reverse: ${description}`
+  );
+}
 
-https.get(
-	"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt",
-	(res) => {
-		const { statusCode } = res;
-		if (statusCode !== 200) {
-			console.error(`failed to http request: ${statusCode}`);
-			res.resume();
-			return;
-		}
-		res
-			.pipe(linesStream())
-			.pipe(
-				new stream.Transform({
-					decodeStrings: false,
-					readableObjectMode: true,
+function checkBoundedAPIs(input, expected, description) {
+  assert.strictEqual(
+    split.count(input),
+    expected.length,
+    `count: ${description}`
+  );
+  assert.deepStrictEqual(split(input, 0), [], `zero clusters: ${description}`);
+  assert.deepStrictEqual(
+    split.splitReverse(input, 0),
+    [],
+    `zero reverse clusters: ${description}`
+  );
+  assert.strictEqual(
+    split.truncateUtf8(input, 0),
+    "",
+    `zero bytes: ${description}`
+  );
 
-					transform(line, encoding, callback) {
-						callback();
+  let bytes = 0;
+  let prefix = "";
+  for (let i = 0; i < expected.length; i++) {
+    const nextBytes = bytes + Buffer.byteLength(expected[i], "utf8");
+    assert.strictEqual(
+      split.truncateUtf8(input, nextBytes - 1),
+      prefix,
+      `UTF-8 budget bisects cluster ${i}: ${description}`
+    );
+    bytes = nextBytes;
+    prefix += expected[i];
+    assert.strictEqual(
+      split.truncateUtf8(input, bytes),
+      prefix,
+      `UTF-8 exact fit: ${description}`
+    );
+    assert.deepStrictEqual(
+      split(input, i + 1),
+      expected.slice(0, i + 1),
+      `cluster limit: ${description}`
+    );
+    assert.deepStrictEqual(
+      split.splitReverse(input, i + 1),
+      expected.slice(-i - 1),
+      `reverse cluster limit: ${description}`
+    );
+  }
+  assert.deepStrictEqual(
+    split(input, expected.length + 1),
+    expected,
+    `excess cluster limit: ${description}`
+  );
+  assert.deepStrictEqual(
+    split.splitReverse(input, expected.length + 1),
+    expected,
+    `excess reverse cluster limit: ${description}`
+  );
+  assert.strictEqual(
+    split.truncateUtf8(input, bytes + 1),
+    input,
+    `excess UTF-8 budget: ${description}`
+  );
+}
 
-						if (line.trim().length === 0) return;
-						const [body, description] = line.split("#");
-						const test = body.trim();
-						if (test.length === 0) return;
-						const graphemeClusters = test
-							.split("÷")
-							.filter((x) => x.length > 0)
-							.map((x) => {
-								const codePoints = x
-									.split("×")
-									.map((y) => parseInt(y.trim(), 16));
-								return String.fromCodePoint(...codePoints);
-							});
-						this.push({ expected: graphemeClusters, description });
-					},
-				}),
-			)
-			.on("data", ({ expected, description }) => {
-				const got = graphemesplit(expected.join(""));
-				assert.deepStrictEqual(
-					got,
-					expected,
-					`unexpected grapheme clusters. expected: ${expected}, but got: ${got} # ${description}`,
-				);
-			});
-	},
-);
+function checkRegressions() {
+  assert.strictEqual(split.truncateUtf8("ab\r\ncd", 3), "ab");
+  assert.strictEqual(split.truncateUtf8("ab\r\ncd", 4), "ab\r\n");
+  assert.strictEqual(split.truncateUtf8("ab\r\ncd", 6), "ab\r\ncd");
+
+  checkBoundedAPIs("", [], "empty string");
+  checkBoundedAPIs(
+    "aé\r\n👩🏽‍✈️e\u0301\uD800x\uDC00",
+    ["a", "é", "\r\n", "👩🏽‍✈️", "e\u0301", "\uD800", "x", "\uDC00"],
+    "mixed UTF-8 widths, clusters, and lone surrogates"
+  );
+  const simple = "xé\r\nŁ";
+  checkBoundedAPIs(simple, ["x", "é", "\r\n", "Ł"], "simple-range CRLF");
+  for (const limit of [-1, -2]) {
+    assert.deepStrictEqual(split(simple, limit), split(simple));
+    assert.deepStrictEqual(split("a👩🏽‍✈️", limit), ["a", "👩🏽‍✈️"]);
+    assert.deepStrictEqual(split.splitReverse(simple, limit), split(simple));
+    assert.deepStrictEqual(split.splitReverse("a👩🏽‍✈️", limit), ["a", "👩🏽‍✈️"]);
+  }
+
+  const ri = "\u{1F1E6}";
+  const pair = ri + ri;
+  assert.deepStrictEqual(split.splitReverse("x" + pair.repeat(2048) + ri, 2), [
+    pair,
+    ri,
+  ]);
+  const extendsEmoji = "\u0300".repeat(1024);
+  const conjunct = "\u094d" + extendsEmoji + "\u0915";
+
+  check(
+    "é\r\nŁ\r\r\n\n",
+    ["é", "\r\n", "Ł", "\r", "\r\n", "\n"],
+    "CRLF in the simple range"
+  );
+  check("\0éŁ\u02ff", ["\0", "é", "Ł", "\u02ff"], "single-unit fast path");
+  check(
+    "\u02ff\u0300x\r\né",
+    ["\u02ff\u0300", "x", "\r\n", "é"],
+    "combining mark and CRLF fall back to the automata"
+  );
+  check("", [], "empty input");
+  check("\uDC00x\uD800", ["\uDC00", "x", "\uD800"], "unpaired surrogates");
+  check(
+    "\uD800\u0300",
+    ["\uD800\u0300"],
+    "combining mark after an unpaired surrogate"
+  );
+  check(conjunct, [conjunct], "Unicode 18 GB9c without a preceding consonant");
+  check(
+    "x\u200D👩",
+    ["x\u200D", "👩"],
+    "GB11 without a pictograph on the left"
+  );
+  const emoji = "👩" + extendsEmoji + "\u200D👩";
+  check(emoji, [emoji], "GB11 across a long Extend sequence");
+  check(
+    pair.repeat(2048) + ri + "\u0300x" + pair.repeat(2048),
+    [...Array(2048).fill(pair), ri + "\u0300", "x", ...Array(2048).fill(pair)],
+    "separate odd and even RI runs"
+  );
+  const lastRI = "\u{1F1FF}";
+  for (const other of ["\u{1F1E5}", "\u{1F200}", "\u{1F5E6}", "\uDDE6"]) {
+    check(
+      other + ri + lastRI + ri,
+      [other, ri + lastRI, ri],
+      "RI run stops at a non-RI with a similar UTF-16 encoding"
+    );
+  }
+}
+
+function downloadTests() {
+  return new Promise((resolve, reject) => {
+    https
+      .get(testURL, (response) => {
+        if (response.statusCode !== 200) {
+          response.resume();
+          reject(
+            new Error(
+              `Unicode test download returned HTTP ${response.statusCode}`
+            )
+          );
+          return;
+        }
+        resolve(response);
+      })
+      .on("error", reject);
+  });
+}
+
+async function main() {
+  checkRegressions();
+  const filename = process.argv[2];
+  const input = filename
+    ? fs.createReadStream(filename)
+    : await downloadTests();
+  let count = 0;
+  for await (const line of readline.createInterface({
+    input,
+    crlfDelay: Infinity,
+  })) {
+    const body = line.split("#")[0].trim();
+    if (!body) continue;
+    const expected = body
+      .split("÷")
+      .map((cluster) => cluster.trim())
+      .filter(Boolean)
+      .map((cluster) =>
+        cluster
+          .split("×")
+          .map((code) => String.fromCodePoint(parseInt(code.trim(), 16)))
+          .join("")
+      );
+    const text = expected.join("");
+    check(text, expected, line);
+    checkBoundedAPIs(text, expected, line);
+    count++;
+  }
+  assert(count > 0, "Unicode test corpus was empty");
+  console.log(
+    `Passed ${count} Unicode cases and regression tests in both directions`
+  );
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -4,8 +4,8 @@
 A JavaScript implementation of the Unicode 18.0 grapheme cluster breaking algorithm. ([UAX #29](http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries))
 
 - **Works without `Intl.Segmenter`.** Bundled Unicode 18.0 data keeps grapheme boundaries consistent across JavaScript runtimes.
-- **Fast grapheme operations.** Table-driven scans include a fast path for ASCII text. Forward and reverse splitting stop once the requested boundaries are known, and counting skips allocating cluster strings. See [the benchmark](benchmark.js).
-- **Compact JavaScript.** The runtime is 8,822 bytes raw and 4,098 bytes gzipped, measured by concatenating the published `automata.js` and `index.js` files and compressing them together at gzip level 9. The generated Unicode property and transition tables use a compact encoding.
+- **Table-driven grapheme operations.** Split in either direction, count clusters without allocating substrings, or truncate to a UTF-8 byte budget at a grapheme boundary.
+- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,998 bytes before minification.
 
 ## Installation
 
@@ -16,17 +16,17 @@ npm install graphemesplit
 ```
 
 ## How to use
+
 ```javascript
 const split = require('graphemesplit')
 
 split('Z͑ͫ̓ͪ̂ͫ̽͏̴̙̤̞͉͚̯̞̠͍A̴̵̜̰͔ͫ͗͢L̠ͨͧͩ͘G̴̻͈͍͔̹̑͗̎̅͛́Ǫ̵̹̻̝̳͂̌̌͘!͖̬̰̙̗̿̋ͥͥ̂ͣ̐́́͜͞') // => ['Z͑ͫ̓ͪ̂ͫ̽͏̴̙̤̞͉͚̯̞̠͍','A̴̵̜̰͔ͫ͗͢','L̠ͨͧͩ͘','G̴̻͈͍͔̹̑͗̎̅͛́','Ǫ̵̹̻̝̳͂̌̌͘','!͖̬̰̙̗̿̋ͥͥ̂ͣ̐́́͜͞']
 ```
 
-`split.splitReverse(str, limit)` scans from the right and returns up to the last `limit` grapheme clusters in string order.
-
-`split(str, limit)` returns up to the first `limit` grapheme clusters, stopping once their boundaries are known. `split.count(str)` returns the number of grapheme clusters without creating substrings or an array.
-
-`split.truncateUtf8(str, maxBytes)` returns the longest prefix that fits the UTF-8 byte budget and ends at a grapheme boundary. An isolated surrogate counts as three UTF-8 bytes, matching UTF-8 encoders that replace it with U+FFFD.
+- `split(str, limit)` returns up to the first `limit` grapheme clusters and stops once their boundaries are known.
+- `split.splitReverse(str, limit)` returns up to the last `limit` grapheme clusters in their original order.
+- `split.count(str)` returns the number of grapheme clusters without creating substrings or an array.
+- `split.truncateUtf8(str, maxBytes)` returns the longest prefix that fits the UTF-8 byte budget and ends at a grapheme boundary. An isolated surrogate counts as three UTF-8 bytes, matching UTF-8 encoders that replace it with U+FFFD.
 
 ```javascript
 split('a👩🏽‍✈️é', 2)                // ['a', '👩🏽‍✈️']
@@ -36,6 +36,41 @@ split.truncateUtf8('é👩🏽‍✈️a', 5)   // 'é'
 ```
 
 Omit the cluster limit or pass a negative number to split the whole string. Pass a positive integer to cap the number of clusters. A zero cluster limit returns an empty array, and a non-positive byte budget returns the empty string.
+
+## Size and performance
+
+| Measurement | Bytes |
+| --- | ---: |
+| Published `index.js` before minification, including Unicode data | 3,998 |
+| `index.js` compressed with gzip level 9 | 2,424 |
+| Decoded property and transition tables | 29,030 |
+| Total typed-array backing storage, including the decoder's probability model | 29,103 |
+
+Identical Unicode pages and matching halves of adjacent pages share storage. Reverse lookups use zero-padded transition rows and reuse the decoded code point for surrogate pairs.
+
+Unbounded splitting uses a fast path for text through U+02FF when it contains no CRLF pair. With a positive limit, reverse splitting scans back to a boundary where it can restart the forward scanner, then returns the requested tail. Context-sensitive runs, such as consecutive regional indicators, can require scanning a longer suffix.
+
+### Benchmark against `Intl.Segmenter`
+
+Measured on an Apple M4 with Node.js 26.12.0 and ICU 78.3. Times are medians in microseconds per call to produce a complete array of grapheme clusters. The same `Intl.Segmenter` instance is reused, and the benchmark checks that all three methods return the same clusters for each reported input.
+
+| Input | UTF-16 units | `split` (µs) | `splitReverse` (µs) | `Intl.Segmenter` (µs) | Intl / `split` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short ASCII | 16 | 0.08 | 0.07 | 1.47 | 18.8× |
+| ASCII | 4,866 | 3.31 | 3.28 | 182.61 | 55.2× |
+| Latin | 4,002 | 11.46 | 11.44 | 145.86 | 12.7× |
+| CRLF | 3,842 | 44.69 | 44.50 | 134.32 | 3.0× |
+| Japanese | 3,842 | 48.14 | 47.77 | 193.73 | 4.0× |
+| Combining marks | 2,552 | 27.26 | 26.43 | 86.38 | 3.2× |
+| Emoji | 5,942 | 28.84 | 28.84 | 79.75 | 2.8× |
+| Mixed | 4,602 | 35.01 | 33.98 | 100.29 | 2.9× |
+| Regional indicator run | 4,100 | 19.02 | 18.47 | 60.22 | 3.2× |
+
+Run `node benchmark.js` to reproduce the comparison.
+
+## Regenerating the tables
+
+Run `pnpm run generate:automata` with the Lean toolchain pinned in [`lean-toolchain`](lean-toolchain). The generator uses the checked-in Unicode property ranges, verifies the packed tables, and checks the source and memory budgets before writing `index.js`. Run `node test.js` to check the generated runtime against the Unicode conformance tests. Pass a local `GraphemeBreakTest.txt` path as the first argument to use a local copy.
 
 ## Author
 Nao Yonashiro(@orisano)

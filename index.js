@@ -75,7 +75,7 @@ split.count = (s) => scan(s);
 split.truncateUtf8 = (s, bytes) => scan(s, 0, bytes);
 
 split.splitReverse = (s, max) => {
-  if (!Number.isInteger(max) || max < 1) return max === 0 ? [] : split(s);
+  if (!(max >= 1)) return max === 0 ? [] : split(s);
   let i = s.length,
     right = 247,
     n = max;

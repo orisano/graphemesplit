@@ -5,7 +5,7 @@ A JavaScript implementation of the Unicode 18.0 grapheme cluster breaking algori
 
 - **Works without `Intl.Segmenter`.** Bundled Unicode 18.0 data keeps grapheme boundaries consistent across JavaScript runtimes, regardless of the engine's Unicode version.
 - **Table-driven grapheme operations.** Split in either direction, count clusters without allocating substrings, or truncate to a UTF-8 byte budget at a grapheme boundary.
-- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,871 bytes before minification.
+- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,849 bytes before minification.
 
 ## Installation
 
@@ -41,8 +41,8 @@ Omit the cluster limit or pass a negative number to split the whole string. Pass
 
 | Measurement | Bytes |
 | --- | ---: |
-| Published `index.js` before minification, including Unicode data | 3,871 |
-| `index.js` compressed with gzip level 9 | 2,392 |
+| Published `index.js` before minification, including Unicode data | 3,849 |
+| `index.js` compressed with gzip level 9 | 2,379 |
 | Transition table, page directory, block indices and decoder model | 7,072 |
 | Dictionary of packed property blocks | 748 |
 | **Total typed-array backing storage** | **7,820** |

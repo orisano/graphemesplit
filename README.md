@@ -3,9 +3,9 @@
 
 A JavaScript implementation of the Unicode 18.0 grapheme cluster breaking algorithm. ([UAX #29](http://www.unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries))
 
-- **Works without `Intl.Segmenter`.** Bundled Unicode 18.0 data keeps grapheme boundaries consistent across JavaScript runtimes.
+- **Works without `Intl.Segmenter`.** Bundled Unicode 18.0 data keeps grapheme boundaries consistent across JavaScript runtimes, regardless of the engine's Unicode version.
 - **Table-driven grapheme operations.** Split in either direction, count clusters without allocating substrings, or truncate to a UTF-8 byte budget at a grapheme boundary.
-- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,731 bytes before minification.
+- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,871 bytes before minification.
 
 ## Installation
 
@@ -41,14 +41,15 @@ Omit the cluster limit or pass a negative number to split the whole string. Pass
 
 | Measurement | Bytes |
 | --- | ---: |
-| Published `index.js` before minification, including Unicode data | 3,731 |
-| `index.js` compressed with gzip level 9 | 2,319 |
-| Decoded property and transition tables | 28,774 |
-| Total typed-array backing storage, including the decoder's probability model | 28,847 |
+| Published `index.js` before minification, including Unicode data | 3,871 |
+| `index.js` compressed with gzip level 9 | 2,392 |
+| Transition table, page directory, block indices and decoder model | 7,072 |
+| Dictionary of packed property blocks | 748 |
+| **Total typed-array backing storage** | **7,820** |
 
-Identical Unicode pages and matching halves of adjacent pages share storage. The default page reuses the last 256 zero bytes of the page directory. Reverse lookups use zero-padded transition rows and reuse the decoded code point for surrogate pairs.
+Identical Unicode pages and matching halves of adjacent pages share storage. The directory covers planes 0 and 1 and the 16 pages from U+E0000 through U+E0FFF. All other code points have the default property. The decoder packs four 5-bit properties into a dictionary entry and stores a one-byte index for each block. It builds the dictionary as it decodes, without allocating an intermediate property array.
 
-Unbounded splitting uses a fast path for text through U+02FF when it contains no CRLF pair. With a positive limit, reverse splitting scans back to a boundary where it can restart the forward scanner, then returns the requested tail. Context-sensitive runs, such as consecutive regional indicators, can require scanning a longer suffix.
+Unbounded splitting uses a fast path for text through U+02FF with no CRLF pair. The regular expression checks only a fixed UTF-16 range and CRLF. It uses no Unicode property escapes. With a positive limit, reverse splitting scans back to a boundary guaranteed to hold for every possible preceding state. It then splits that suffix and returns the requested tail. Context-sensitive runs, such as consecutive regional indicators, can require scanning a longer suffix.
 
 ### Benchmark against `Intl.Segmenter`
 
@@ -56,15 +57,15 @@ Measured on an Apple M4 with Node.js 26.12.0 and ICU 78.3. Times are medians in 
 
 | Input | UTF-16 units | `split` (µs) | `splitReverse` (µs) | `Intl.Segmenter` (µs) | Intl / `split` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Short ASCII | 16 | 0.07 | 0.06 | 1.40 | 20.0× |
-| ASCII | 4,866 | 3.09 | 3.12 | 184.74 | 59.9× |
-| Latin | 4,002 | 11.76 | 11.65 | 148.03 | 12.6× |
-| CRLF | 3,842 | 45.98 | 44.36 | 134.43 | 2.9× |
-| Japanese | 3,842 | 46.43 | 46.57 | 200.00 | 4.3× |
-| Combining marks | 2,552 | 26.88 | 26.44 | 87.39 | 3.3× |
-| Emoji | 5,942 | 29.50 | 29.63 | 81.58 | 2.8× |
-| Mixed | 4,602 | 34.27 | 35.84 | 98.21 | 2.9× |
-| Regional indicator run | 4,100 | 18.09 | 18.44 | 60.23 | 3.3× |
+| Short ASCII | 16 | 0.08 | 0.07 | 1.34 | 17.8× |
+| ASCII | 4,866 | 3.10 | 2.96 | 176.03 | 56.8× |
+| Latin | 4,002 | 11.46 | 11.44 | 141.79 | 12.4× |
+| CRLF | 3,842 | 44.69 | 44.22 | 140.05 | 3.1× |
+| Japanese | 3,842 | 46.12 | 46.49 | 203.98 | 4.4× |
+| Combining marks | 2,552 | 27.19 | 27.34 | 88.25 | 3.2× |
+| Emoji | 5,942 | 30.40 | 29.19 | 81.41 | 2.7× |
+| Mixed | 4,602 | 33.15 | 33.99 | 101.49 | 3.1× |
+| Regional indicator run | 4,100 | 18.84 | 18.44 | 60.11 | 3.2× |
 
 Run `node benchmark.js` to reproduce the comparison.
 

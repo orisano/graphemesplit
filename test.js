@@ -91,13 +91,40 @@ function checkRegressions() {
   );
   const simple = "xé\r\nŁ";
   checkBoundedAPIs(simple, ["x", "é", "\r\n", "Ł"], "simple-range CRLF");
-  // Plane 16's directory entries double as the default property page.
-  const plane16 = ["\u{100000}\u{E0100}", "\u{10FFFF}\u0300"];
+  // Check both edges of the relocated pages and the omitted ranges.
+  const planes = [
+    "\u{1ffff}\u{e0020}",
+    "\u{20000}\u0300",
+    "\u{dffff}",
+    "\u{e0000}",
+    "\u0300",
+    "\u{e0fff}",
+    "\u{e1000}\u0300",
+    "\u{100000}\u{e0100}",
+    "\u{10ffff}\u0300",
+  ];
+  check(planes.join(""), planes, "compact page directory");
+  checkBoundedAPIs(planes.join(""), planes, "compact page directory");
+  // The four slots in this block are filled by three different runs.
   checkBoundedAPIs(
-    plane16.join(""),
-    plane16,
-    "shared page at both ends of plane 16"
+    "a\u200c\u200d\u200e\u200f\u0300",
+    ["a\u200c\u200d", "\u200e", "\u200f", "\u0300"],
+    "mixed properties in a dictionary block"
   );
+  // Unicode 18 changed the linker rule and several grapheme properties.
+  for (const clusters of [
+    ["a\u05c8\u{10ecb}"],
+    ["\u{1f1ae}\u200d", "👩"],
+    ["\u1cf5\u0300\u{11b0a}"],
+    ["\u{11a3a}\u{11df1}"],
+    ["\u094d\u200c", "क"],
+    ["👩\u094d\u200c\u200d👩"],
+    ["👩\u094dक\u200d", "👩"],
+  ]) {
+    const input = clusters.join("");
+    check(input, clusters, "Unicode 18 property and linker changes");
+    checkBoundedAPIs(input, clusters, "Unicode 18 property and linker changes");
+  }
   for (const limit of [-1, -2]) {
     assert.deepStrictEqual(split(simple, limit), split(simple));
     assert.deepStrictEqual(split("a👩🏽‍✈️", limit), ["a", "👩🏽‍✈️"]);
@@ -120,6 +147,15 @@ function checkRegressions() {
     "CRLF in the simple range"
   );
   check("\0éŁ\u02ff", ["\0", "é", "Ł", "\u02ff"], "single-unit fast path");
+  const ascii = "abc ".repeat(1024);
+  const units = ascii.split("");
+  check(ascii, units, "long ASCII fast path");
+  check(ascii + "\r\n", [...units, "\r\n"], "CRLF after long ASCII");
+  check(
+    ascii + "\u0300",
+    [...units.slice(0, -1), " \u0300"],
+    "combining mark after long ASCII"
+  );
   check(
     "\u02ff\u0300x\r\né",
     ["\u02ff\u0300", "x", "\r\n", "é"],

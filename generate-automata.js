@@ -11,16 +11,21 @@ const syllableGroup = 28;
 const alphabetSize = 19;
 const pageSize = 256;
 const pageAlignment = pageSize / 2;
+const blockSize = 4;
+const hashMod = 181;
 const radix = 92;
 const digitStart = 35;
 const scale = 256;
-const lowerBound = 5120;
+const lowerBound = 1536;
+const modelStart = 448;
+const modelSize = 72;
 
 // Exp-Golomb prefix contexts are 0–7 for values, 10–23 for gaps and
 // 24–35 for lengths. The recursive reader consumes one payload bit per
 // prefix zero as it returns, using the same contexts in reverse plus 36.
+// It returns value + 1, so only the gap needs an adjustment at decode time.
 function packRuns(values) {
-  const model = new Uint8Array(73).fill(112);
+  const model = new Uint8Array(modelSize).fill(112);
   const bits = [];
   function writeBit(context, one) {
     const probability = model[context];
@@ -126,7 +131,7 @@ function symbolsFor(ranges, tableMasks) {
   // Range frequency supplies the initial ordering. This permutation puts
   // symbols with similar encoded runs near each other in the packed stream.
   const order = [
-    0, 3, 1, 2, 4, 5, 6, 7, 11, 12, 16, 9, 13, 10, 8, 14, 15, 17, 18,
+    0, 3, 2, 1, 15, 14, 5, 4, 10, 8, 9, 6, 13, 12, 11, 7, 16, 17, 18,
   ];
   const ranked = order.map((index) => alphabet[index]);
   const ranks = new Map(ranked.map((symbol, rank) => [symbol, rank]));
@@ -171,10 +176,15 @@ function transitionsFor(states, alphabet) {
   const initial = states[0];
   const transitions = alphabet.map((symbol) => {
     const next = initial[symbol][0];
-    const stable = states.every((row) => row[symbol][0] === next);
-    // The low nibble is the initial destination. An unstable predecessor
-    // points at a zero-filled row when probed by the reverse scan.
-    return next + 1 + (stable ? 0 : 16);
+    // A reverse scan can restart at a break only if every possible
+    // predecessor agrees. Extra joins just make the scan look farther back.
+    const safe = states[next].every(
+      ([, boundary], right) =>
+        !boundary || states.every((row) => states[row[symbol][0]][right][1])
+    );
+    // The low nibble holds the forward destination. Bit 4 redirects
+    // unsafe reverse lookups to a zero-filled row.
+    return next + 1 + (safe ? 0 : 16);
   });
 
   // The remaining rows store a boundary bit and a destination override.
@@ -221,12 +231,12 @@ function packProperties(values) {
   // This order keeps suffix/prefix matches consecutive and helps the
   // entropy coder. Unknown pages can be appended when Unicode changes.
   const preferred = [
-    0, 28, 1, 2, 29, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 34,
-    18, 19, 20, 37, 84, 22, 23, 24, 25, 26, 27, 30, 31, 32, 42, 33, 47, 35, 36,
-    38, 39, 40, 41, 43, 44, 45, 48, 46, 50, 49, 51, 52, 53, 54, 55, 56, 57, 58,
-    59, 61, 62, 60, 63, 69, 64, 65, 66, 73, 67, 68, 70, 77, 71, 83, 72, 21, 74,
-    85, 75, 86, 76, 78, 87, 79, 80, 81, 82, 88, 96, 89, 90, 91, 92, 94, 95, 97,
-    98, 93, 99, 100, 101, 102, 104, 103,
+    0, 96, 16, 43, 44, 25, 24, 103, 102, 104, 1, 99, 93, 91, 101, 98, 100, 95,
+    92, 81, 90, 97, 94, 30, 31, 27, 89, 32, 29, 33, 28, 26, 37, 36, 86, 39, 12,
+    68, 66, 48, 58, 70, 42, 67, 40, 15, 21, 41, 11, 9, 8, 51, 10, 18, 22, 56,
+    59, 20, 60, 63, 69, 61, 23, 65, 64, 55, 19, 14, 13, 62, 34, 72, 83, 57, 79,
+    7, 78, 3, 71, 53, 46, 5, 6, 82, 38, 45, 4, 17, 87, 54, 50, 85, 74, 84, 35,
+    2, 49, 52, 77, 75, 73, 88, 47, 76, 80,
   ];
   const order = preferred.filter((id) => id < pages.length);
   for (let id = preferred.length; id < pages.length; id++) order.push(id);
@@ -257,25 +267,65 @@ function packProperties(values) {
     if (offset > 255) throw new Error("Unicode page offsets no longer fit");
     offsets[id] = offset;
   }
-  return { directory: directory.map((id) => offsets[id]), pool };
+  // Above planes 0 and 1, only U+E0000..U+E0FFF has non-default
+  // properties. The runtime maps these 16 pages just after plane 1.
+  if (
+    directory.subarray(0x200, 0xe00).some(Boolean) ||
+    directory.subarray(0xe10).some(Boolean)
+  )
+    throw new Error("A non-default Unicode page would be omitted");
+  const compact = Buffer.concat([
+    directory.subarray(0, 0x200),
+    directory.subarray(0xe00, 0xe10),
+  ]);
+  return { directory: compact.map((id) => offsets[id]), pool };
 }
 
-function verify(source, values, packed) {
-  const { property, symbols, model, cursor, data, state } = runInNewContext(
-    source + "\n({ property, symbols, model, cursor, data, state });",
+// Each index selects four 5-bit properties. The runtime interns a word
+// after each nonzero run, so its dictionary must also fit partial words.
+// Slot zero represents four default properties. Linear probing never wraps.
+function packBlocks(pool) {
+  const words = [0];
+  const indices = Buffer.alloc(pool.length / blockSize);
+  for (let i = 0; i < pool.length; i += blockSize) {
+    let word = 0;
+    for (let j = 0; j < blockSize; j++) {
+      const v = pool[i + j];
+      if (!v) continue;
+      word |= v << (5 * j);
+      if (j + 1 < blockSize && v === pool[i + j + 1]) continue;
+      let id = (word % hashMod) + 1;
+      while (words[id] && words[id] !== word) id++;
+      if (id > 255) throw new Error("Block dictionary index exceeds one byte");
+      words[id] = word;
+      indices[i / blockSize] = id;
+    }
+  }
+  return { indices, words: Uint32Array.from(words) };
+}
+
+function verify(source, values, packed, words) {
+  const { prop, table, dict, pos, data, x } = runInNewContext(
+    source + "\n({ prop, table, dict, pos, data, x });",
     { module: { exports: {} } },
     { timeout: 5000 }
   );
-  if (cursor !== data.length || state !== lowerBound)
+  if (pos !== data.length || x !== lowerBound)
     throw new Error("Decoder did not consume the packed stream exactly");
-  if (!packed.equals(symbols))
-    throw new Error("Decoded tables differ from the packed tables");
-  if (symbols.byteLength + model.byteLength > 29267)
-    throw new Error("Decoded tables must fit in 29,267 bytes");
+  if (table.byteLength + dict.byteLength > 8192)
+    throw new Error("Decoded tables must fit in 8 KiB");
   for (let code = 0; code < values.length; code++) {
-    if (property(code) !== values[code])
+    if (prop(code) !== values[code])
       throw new Error(`Property mismatch at U+${code.toString(16)}`);
   }
+  // Compare the tables after testing the same bytes that the runtime uses.
+  table.fill(0, modelStart, modelStart + modelSize);
+  if (
+    !packed.equals(table) ||
+    dict.length !== words.length ||
+    words.some((word, i) => word !== dict[i])
+  )
+    throw new Error("Decoded tables differ from the packed tables");
 }
 
 function generate(ranges) {
@@ -294,47 +344,68 @@ function generate(ranges) {
   const sentinel = transitions.length - alphabetSize;
   const maxPredecessor = Math.max(...transitions.slice(0, alphabetSize));
   const directoryStart = maxPredecessor * alphabetSize + sentinel + 1;
-  // The all-zero default page can share the last 256 bytes of the directory.
-  // Keep all other page offsets unchanged by moving the base back one page.
-  const poolStart = directoryStart + directory.length - pageSize;
-  if (
-    directory.subarray(-pageSize).some(Boolean) ||
-    pool.subarray(0, pageSize).some(Boolean)
-  )
-    throw new Error("Default page cannot overlap the directory");
-  const packed = Buffer.concat([
+  // Store the decoder's probability model in unused padding. The reverse
+  // scan reads each predecessor row at a symbol offset or at the sentinel.
+  const modelEnd = modelStart + modelSize;
+  if (modelStart < transitions.length || modelEnd > directoryStart)
+    throw new Error("Decoder model must fit in transition padding");
+  for (const id of transitions.slice(0, alphabetSize)) {
+    const row = id * alphabetSize;
+    if (
+      (row < modelEnd && row + alphabetSize > modelStart) ||
+      (row + sentinel >= modelStart && row + sentinel < modelEnd)
+    )
+      throw new Error("Reverse lookup overlaps the decoder model");
+  }
+  // Keep the first block aligned so the decoder can use the low two
+  // bits of the stream offset as the position within the word.
+  const directoryEnd = directoryStart + directory.length;
+  const poolStart = Math.ceil(directoryEnd / blockSize) * blockSize;
+  const prefix = Buffer.concat([
     Buffer.from(transitions),
     Buffer.alloc(directoryStart - transitions.length),
     directory,
-    pool.subarray(pageSize),
+    Buffer.alloc(poolStart - directoryEnd),
   ]);
-  const { end, data, state } = packRuns(packed);
+  // Encode runs of properties directly. Only the generator materializes
+  // this stream. The runtime writes block indices as it decodes the runs.
+  const { end, data, state } = packRuns(Buffer.concat([prefix, pool]));
+  const { indices, words } = packBlocks(pool);
+  const packed = Buffer.concat([prefix, indices]);
   const runtime = path.join(__dirname, "index.js");
   const template = readFileSync(runtime, "utf8");
   const headerEnd = template.indexOf("\n\n");
-  if (headerEnd < 0 || !template.startsWith("const symbols = new Uint8Array("))
+  if (headerEnd < 0 || !template.startsWith("const table = new Uint8Array("))
     throw new Error("Cannot find the generated header in index.js");
   const body = template.slice(headerEnd);
-  const lookup = /symbols\[\d+ \+ \(symbols\[\d+ \+ /;
+  const lookup = /table\[\d+ \+ \(cp >> 8\)\]/;
+  const hash = /w % \d+/;
+  const model = /table\[\d+ \+ i\]/g;
   if (
     !lookup.test(body) ||
+    !hash.test(body) ||
+    (body.match(model) || []).length !== 2 ||
     !/for \(let end = 0; end < \d+;/.test(body) ||
-    !/let right = \d+,/.test(body)
+    !/right = \d+,/.test(body)
   ) {
     throw new Error("Cannot find table bounds in index.js");
   }
   const source =
-    `const symbols = new Uint8Array(${packed.length});\n` +
+    `const table = new Uint8Array(${packed.length});\n` +
+    `const dict = new Uint32Array(${words.length});\n` +
+    `const base = ${poolStart};\n` +
     `const data =\n  ${JSON.stringify(data)};\n` +
-    `let state = ${state};` +
+    `let x = ${state};` +
     body
-      .replace(lookup, `symbols[${poolStart} + (symbols[${directoryStart} + `)
+      .replace(model, `table[${modelStart} + i]`)
+      .replace(lookup, `table[${directoryStart} + (cp >> 8)]`)
+      .replace(hash, `w % ${hashMod}`)
       .replace(
         /for \(let end = 0; end < \d+;/,
         `for (let end = 0; end < ${end};`
       )
-      .replace(/let right = \d+,/, `let right = ${sentinel},`);
-  verify(source, values, packed);
+      .replace(/right = \d+,/, `right = ${sentinel},`);
+  verify(source, values, packed, words);
   if (Buffer.byteLength(source) >= 4000) {
     throw new Error(
       "index.js must stay below 4,000 bytes including Unicode data"

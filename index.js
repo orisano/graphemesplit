@@ -1,92 +1,85 @@
-const table = new Uint8Array(7072);
-const dict = new Uint32Array(187);
-const base = 1120;
-const data =
-  "G?SCww$OD(3xFABt9$av[>@F1vV6R*V?7HrIwn/MXdT4nEs)oEZ*8TAbBh+]\\xb[Y$0'6[njEu.V\\S6-Hqn[tTmyh*x9m5,=2E&wx;~Skwncih,d[F5&v&^Or6t:+uC^Gelics&H@y3#2jS-0mZ<Up];7R*MC,L3L(,Jv^Vi%IcS\\}iqXhi:8lu2:PK2c~F;}NE75$,xoqi`3&Vyu$L5MG8`y+BH&^<;I'1sd[-O2XVTHjy&e(\\)^g$Q?M3{9XUg,=w)oSe7.0nUxCe1sii%w#yR$9iY5(f>;rhE&>p]h?jeL]NV<>ocu9A172F:T)jpc^Bt5N/:p~iQPiz>Q$X3ThH`$>HcF(3bsOCdFSxQgcj1tYL:gI-$8GeKZcnS4t(Bf.#5~|QxP/3f^3H3SQTkmP;,fVJB<x5XuUjq>1LS:E{&x_^kMwzJR9g9fG?f|(=49&plml&$#_iLFhLtB_:iXC~)).t0RX(yWW@_$d}}^/h'uJ5Ji#37n,Y:Rb0UBikspav3g\\}w=1?o=s([Jq9)`jl0eiRtK1nZH|XfMEL3^\\0lFEGyw[zBS+1DEN#*8jJxiMpr8UoPQ7q;XQq1`nIpz3}N*h#LG^e'ZZH[W`\\ZdmSI*'NX#AA*1:}R-X\\Z={}yTFUE47(Tu&tD[ZJ^c-|>EWc84A]rQNh<cH'@0{<5Lera=(V;+QeyRy{JL\\hz4&4lP:M5:j$qcMAEA[+sDNU.,{7enZ*%u>_a[Yzy{G%IFSj\\Tf0nZn\\djesVwqRfnrbB)qqG@v&a;0>=/+}Ssf6/u|cn`?'h3{S5aapy]anQ~erWJql96LrGifh$77gDqv|,VQt.nCrX~G[gEq]fr'5Q?NA+x]4EN0i(C8L;txpHhggqmaE5|)vQSYu`]=j{6/lsg1WfN,lMaA9,ftmsmvNE][\\`KP[IIWR-v]F{;3Mw=)fW:``H).l54F*.I{b=>v{SjPXsVK;(az6$%%$V8gk/M}9\\)wejiK5+ooL87/8)-iK}ZDG)%;3e^Pmlvx9;mvMnhCPr$.dCzpv}TtI*)C*L$'o|P-HB;pjR0?w)tMo)>x<$knpRgi&\\\\s(dH94;'?KTK9XUL%oj^bjjTqg=t1'o6dT{JqDE{oljRgTc^.ghy[x;>dP;a,c=hfPgpb+~~{aer]<D'I);CZ\\l+g7jSEt;a*urML8tj~:T/;nowU;ECJ4J[{6|s(/_Jn6'xV0>UB~[c&eZMFEaysl%<A~.#{@UbuE.8$:6k\\,7}Sd{GXTIY){_RR5NayUhd5>|KvO2@/ur@rN)+P(c&>P}UeiP/\\8?|\\Ac0oslwT^=<@XDv~GJh_tYCPE~a[aEvwwMS7n>r?N}=KqD;J)B?(wfZKQd|DAl,J}&Ll\\Gf1yg]x)KNRU&G#O~BhK=7#mX&da03";
-let x = 46190;
+const T = new Uint8Array(6700);
+const D = new Uint32Array(191);
+const B =
+  "qf'#zPW(>aY^UzJ[ti3l%?d>5LbrMPHoxrbg<Ta/k;pa2QB\\g~PnnIMN-SF5PgBA9^H:WMmA>liB8h&fY:I8gUx6b({iQpSE?p@*44P0sa%R_ZI*|V}(/uB{|oTs-IF@5OafCpL1-+V@M'Y>Y`eKKFO_up&z21$d:pZl*.)CRKd*ZJOM_3%hK)ZAPh.:6gpy$6C)EN:DQaduU0z{(kKX&<I2+zjOU=sJGxmrAqXghI}bf.g^7gm6;2bcU)fbQYA4`?&Q,-R@a48syr344h>K~kHa|>*FQ++.*brZ3gJM~h?lo8q4q^T)=a&_sc`~/T*=t21wHuKE?=HTn[7_fdT*Xh+<3G;@dY|?qw_ahHN*&nXxM*QywCqM8*-S6?u8Ty{/3oW~OYe0aRl://T%i3{J9=pdAb=$5RYt_iXY^_1m*'x::pktieq#rtd^Pzk^_BzZVTy-V-%VS`6T(#ISz4a12)~@,=hWyPNC5I,b~b>nZGxGGetDLbO$[~}i/Gcb5jlV%)anl@%IQ&Gr|^IX2RC9[TIOwn->l9sB`d<srW*}2l#UHVLnJ9OfU2E9vzbF=--L^z]icw[}Gf/-UgA}{cV2)V^jV($;~C~RA4rbq=arhcWYu4o*Qab&j3hw(E,eIV,?3V>R:TQ9S>tNma;,AW7iEDM52-)=52~Qv4a;`3RM)/zy5KjpUcz6H~h~K}j~iMZ^rHUi&NaI`)$D.D]/yy$ctpLz[>GY+~%OA4sF4.3sQd5=p+ELnx4W$s3?hxJnd(2<'}.<<r;%`[n]R)&a5n4a7&O0qkn,KSjn-BNF2i|zurZKgv.xi#o^S7qPmy'IJ.N3kE3f'YK?X8M%ZqyjT~8s,_RInbHsxnn`?bKf]Pi$.Q[w4f_Pj8Fx-NjkQ}f~-99nKSZFq$ZBp4)O<,Ss|[W3n5gy]Dd=_iSl%ZLa%|Itm01C*w1N`o5=x}q&/3IOHV^c:iph<xASLDnz6<vi-@\\xYkOl_($:HM$}aNuw7-VNf[j`MR2(=Z%OWE4>IlUv}T>:xXc1(CHk_JsAGVP3h'I^A~~bp@la%'AP7(rog#%QV-gnh9gKTj]G,)43^z1E<`a$1?I3:*b#oTm7,x<wruQ%<9Z7J:yx5RJ%KG^nLt(c-zi{xuM^G/7|bs7%[r>Sb$h4C*37jch_F<.I0qsH5pMHq;H,)FtyofDcx<~*iv_^U=70^ZHw54HD@{UvSqB$rx*D,<pyO)yj#Tbd\\&V|WRD(DK40kc=-|zl$`bq`QIW];>%ka&*-e|,6*+7ULnok6ff5&(dgZkxMFI02ZS/9FFtabry;#WMOaN|t_T::}|N%HSQz70BK17";
+let x = 13000,
+  pos = 0;
 
-let pos = 0;
 function bit(i) {
-  const p = table[448 + i] || 112;
-  const q = x >>> 8;
-  const yes = (x & 255) < p;
-  x -= yes ? q * (256 - p) : (q + 1) * p;
-  table[448 + i] = p + (((yes ? 255 : 7) - p) >> (i < 8 ? 2 : 4));
-  if (x < 1536) x = x * 92 + data.charCodeAt(pos++) - 35;
-  return yes;
+  const p = T[266 + i] || 129,
+    q = x >> 8,
+    y = (x & 255) < p;
+  x -= y ? q * (256 - p) : (q + 1) * p;
+  T[266 + i] = p + (((y ? 255 : 3) - p) >> (i < 6 ? 2 : 4));
+  if (x < 1792) x = x * 92 + B.charCodeAt(pos++) - 35;
+  return y;
 }
-const read = (i) => (bit(i) ? 1 : 2 * read(i + 1) + bit(i + 36));
+const read = (i) => (bit(i) ? 1 : 2 * read(i + 1) + bit(i + 34));
 
-for (let end = 0; end < 24802; ) {
-  let lo = end + read(10) - 1;
-  end = lo + read(24);
+for (let hi = 0, k = 0, p; hi < 22540; ) {
   const v = read(0);
-  if (lo < base) {
-    table.fill(v, lo, end);
+  let lo = hi + read(v === p ? 15 : 6) - 1;
+  hi = lo + read(24);
+  p = v;
+  if (lo < 1420) {
+    T.fill(lo < 361 ? v : ++k, lo, hi);
     continue;
   }
-  while (lo < end) {
-    const i = base + ((lo - base) >> 2);
-    let w = dict[table[i]];
+  while (lo < hi) {
+    const i = (lo + 4260) >> 2;
+    let w = D[T[i]];
     do w |= v << ((lo & 3) * 5);
-    while (++lo < end && lo & 3);
-    let id = (w % 181) + 1;
-    while (dict[id] && dict[id] !== w) id++;
-    table[i] = id;
-    dict[id] = w;
+    while (++lo < hi && lo & 3);
+    let j = (w % 189) + 1;
+    while (D[j] && D[j] !== w) j++;
+    T[i] = j;
+    D[j] = w;
   }
 }
-function prop(cp) {
-  if (cp >= 0x20000) {
-    if (cp >> 12 !== 0xe0) return 0;
-    cp -= 0xc0000;
-  }
-  const id = table[base + (table[590 + (cp >> 8)] << 5) + ((cp >> 2) & 63)];
-  const rank = (dict[id] >> ((cp & 3) * 5)) & 31;
-  return rank + (rank === 17 && cp % 28 !== 16);
+function prop(c) {
+  if (c >> 17 && c >> 12 !== 224) return 0;
+  const i = 1420 + T[361 + ((c >> 7) & 2047)] * 32 + ((c >> 2) & 31),
+    r = (D[T[i]] >> ((c & 3) * 5)) & 31;
+  return r + (r === 17 && c % 28 !== 16);
 }
-function scan(s, out, max) {
+function scan(s, a, m) {
   let lo = 0,
-    n = 0,
-    row = 19;
-  for (let i = 0; i < s.length; ) {
-    const cp = s.codePointAt(i);
-    const id = prop(cp);
-    const edge = table[row + id];
-    if (edge & 1) {
-      if (n++ && out && out.push(s.slice(lo, i)) === max) return out;
+    n = 0;
+  for (let i = 0, r = 19; i < s.length; ) {
+    const c = s.codePointAt(i),
+      id = prop(c),
+      e = T[r + id];
+    if (e & 1) {
+      if (n++ && a && a.push(s.slice(lo, i)) === m) return a;
       lo = i;
     }
-    i += 1 + (cp > 65535);
-    if (out === 0 && (max -= (cp > 127) + (cp > 2047)) < i)
-      return s.slice(0, lo);
-    row = (edge >> 1 || table[id] & 15) * 19;
+    i += 1 + (c > 65535);
+    if (a === 0 && (m -= (c > 127) + (c > 2047)) < i) return s.slice(0, lo);
+    r = (e >> 1 || T[id] & 15) * 19;
   }
-  if (out && n) out.push(s.slice(lo));
-  return out || (out === 0 ? s : n);
+  if (a && n) a.push(s.slice(lo));
+  return a || (a === 0 ? s : n);
 }
 
-function split(s, max = -1) {
-  if (max < 0 && !/\r\n|[^\0-\u02ff]/.test(s)) return s.split("");
-  return max === 0 ? [] : scan(s, [], max);
+function split(s, m = -1) {
+  if (m < 0 && !/\r\n|[^\0-\u02ff]/.test(s)) return s.split("");
+  return m === 0 ? [] : scan(s, [], m);
 }
 
 split.count = (s) => scan(s);
-split.truncateUtf8 = (s, bytes) => scan(s, 0, bytes);
+split.truncateUtf8 = (s, n) => scan(s, 0, n);
 
-split.splitReverse = (s, max) => {
-  if (!(max >= 1)) return max === 0 ? [] : split(s);
-  let i = s.length,
-    right = 247,
-    n = max;
-  while (i) {
-    const cp = s.codePointAt(i - 2);
-    const left = prop(cp > 65535 ? cp : s.charCodeAt(i - 1));
-    if (table[table[left] * 19 + right] & 1 && !--n) break;
-    right = left;
-    i -= 1 + (cp > 65535);
+split.splitReverse = (s, m) => {
+  if (!(m >= 1)) return split(s, m);
+  let i = s.length;
+  for (let r = 62, n = m; i; ) {
+    const c = s.codePointAt(i - 2),
+      id = prop(c > 65535 ? c : s.charCodeAt(i - 1));
+    if (T[T[id] * 19 + r] & 1 && !--n) break;
+    r = id;
+    i -= 1 + (c > 65535);
   }
-  return split(s.slice(i)).slice(-max);
+  return split(s.slice(i)).slice(-m);
 };
 
 module.exports = split;

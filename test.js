@@ -105,6 +105,31 @@ function checkRegressions() {
   ];
   check(planes.join(""), planes, "compact page directory");
   checkBoundedAPIs(planes.join(""), planes, "compact page directory");
+  // Masking the page index alone would alias U+0300, U+E0000 and U+E0100.
+  const aliases = [
+    "a",
+    "\u{40300}\u0300",
+    "\u{60000}\u0300",
+    "\u{a0100}\u{e0100}",
+  ];
+  check(aliases.join(""), aliases, "omitted planes with matching low bits");
+  checkBoundedAPIs(
+    aliases.join(""),
+    aliases,
+    "omitted planes with matching low bits"
+  );
+  // The run of identical Hangul pages ends in a partially filled page.
+  const hangul = [
+    "\uac00\u11a8",
+    "\uac80\u11a8",
+    "\ud77f\u11a8",
+    "\ud780\u11a8",
+    "\ud7a3\u11a8",
+    "\ud7a4",
+    "\u11a8",
+  ];
+  check(hangul.join(""), hangul, "consecutive Hangul pages");
+  checkBoundedAPIs(hangul.join(""), hangul, "consecutive Hangul pages");
   // The four slots in this block are filled by three different runs.
   checkBoundedAPIs(
     "a\u200c\u200d\u200e\u200f\u0300",

@@ -9,30 +9,30 @@ const hangulStart = 0xac00;
 const hangulEnd = 0xd7a4;
 const syllableGroup = 28;
 const alphabetSize = 19;
-const pageSize = 256;
-const pageAlignment = pageSize / 2;
+const pageSize = 128;
 const blockSize = 4;
-const hashMod = 181;
+// Leave room for linear probing while keeping dictionary indices in a byte.
+const hashMod = 189;
 const radix = 92;
 const digitStart = 35;
 const scale = 256;
-const lowerBound = 1536;
-const modelStart = 448;
-const modelSize = 72;
+const lowerBound = 1792;
+const modelStart = 266;
+const modelSize = 68;
 
-// Exp-Golomb prefix contexts are 0–7 for values, 10–23 for gaps and
-// 24–35 for lengths. The recursive reader consumes one payload bit per
-// prefix zero as it returns, using the same contexts in reverse plus 36.
+// Exp-Golomb prefix contexts are 0–5 for values, 6–14 and 15–23 for
+// gaps, and 24–33 for lengths. The recursive reader consumes one payload
+// bit per prefix zero as it returns, using the contexts in reverse plus 34.
 // It returns value + 1, so only the gap needs an adjustment at decode time.
-function packRuns(values) {
-  const model = new Uint8Array(modelSize).fill(112);
+function packRuns(values, directoryStart, poolStart) {
+  const model = new Uint8Array(modelSize).fill(129);
   const bits = [];
   function writeBit(context, one) {
     const probability = model[context];
     bits.push([probability, one]);
-    // The values (page IDs, symbols and transitions) change distribution
+    // The values (page markers, symbols and transitions) change distribution
     // across sections. Adapt faster for their prefix bits.
-    model[context] += ((one ? 255 : 7) - probability) >> (context < 8 ? 2 : 4);
+    model[context] += ((one ? 255 : 3) - probability) >> (context < 6 ? 2 : 4);
   }
   function writeNumber(value, context, capacity) {
     const binary = (value + 1).toString(2);
@@ -42,18 +42,25 @@ function packRuns(values) {
     for (let i = 0; i < width; i++) writeBit(context + i, false);
     writeBit(context + width, true);
     for (let i = 1; i <= width; i++)
-      writeBit(context + 36 + width - i, binary[i] === "1");
+      writeBit(context + 34 + width - i, binary[i] === "1");
   }
 
   let end = 0;
+  let previous;
   for (let start = 0; start < values.length; ) {
     const value = values[start];
     let next = start + 1;
     while (values[next] === value) next++;
     if (value) {
-      writeNumber(start - end, 10, 14);
-      writeNumber(next - start - 1, 24, 12);
-      writeNumber(value - 1, 0, 8);
+      // Each nonzero directory run introduces the next page. Keep its
+      // boundaries but encode a constant in place of the page number.
+      const symbol = start >= directoryStart && start < poolStart ? 1 : value;
+      writeNumber(symbol - 1, 0, 6);
+      // Equal properties tend to recur across a gap. Different properties
+      // often touch. Decode the symbol first so both sides know the context.
+      writeNumber(start - end, symbol === previous ? 15 : 6, 9);
+      writeNumber(next - start - 1, 24, 10);
+      previous = symbol;
       end = next;
     }
     start = next;
@@ -131,7 +138,7 @@ function symbolsFor(ranges, tableMasks) {
   // Range frequency supplies the initial ordering. This permutation puts
   // symbols with similar encoded runs near each other in the packed stream.
   const order = [
-    0, 3, 2, 1, 15, 14, 5, 4, 10, 8, 9, 6, 13, 12, 11, 7, 16, 17, 18,
+    0, 7, 3, 16, 4, 5, 1, 2, 14, 15, 8, 10, 13, 11, 6, 9, 12, 17, 18,
   ];
   const ranked = order.map((index) => alphabet[index]);
   const ranks = new Map(ranked.map((symbol, rank) => [symbol, rank]));
@@ -205,80 +212,36 @@ function transitionsFor(states, alphabet) {
 }
 
 function packProperties(values) {
-  const directory = new Uint8Array(unicodeSize / pageSize);
-  const seed = Buffer.alloc(pageSize);
-  const pages = [seed];
-  const ids = new Map([[seed.toString("latin1"), 0]]);
-
-  for (let page = 0; page < directory.length; page++) {
-    const start = page * pageSize;
-    const bytes = Buffer.from(values.subarray(start, start + pageSize));
-    for (
-      let code = Math.max(start, hangulStart);
-      code < Math.min(start + pageSize, hangulEnd);
-      code++
-    ) {
-      bytes[code - start] = alphabetSize - 2;
-    }
-    const contents = bytes.toString("latin1");
-    if (!ids.has(contents)) {
-      ids.set(contents, pages.length);
-      pages.push(bytes);
-    }
-    directory[page] = ids.get(contents);
-  }
-
-  // This order keeps suffix/prefix matches consecutive and helps the
-  // entropy coder. Unknown pages can be appended when Unicode changes.
-  const preferred = [
-    0, 96, 16, 43, 44, 25, 24, 103, 102, 104, 1, 99, 93, 91, 101, 98, 100, 95,
-    92, 81, 90, 97, 94, 30, 31, 27, 89, 32, 29, 33, 28, 26, 37, 36, 86, 39, 12,
-    68, 66, 48, 58, 70, 42, 67, 40, 15, 21, 41, 11, 9, 8, 51, 10, 18, 22, 56,
-    59, 20, 60, 63, 69, 61, 23, 65, 64, 55, 19, 14, 13, 62, 34, 72, 83, 57, 79,
-    7, 78, 3, 71, 53, 46, 5, 6, 82, 38, 45, 4, 17, 87, 54, 50, 85, 74, 84, 35,
-    2, 49, 52, 77, 75, 73, 88, 47, 76, 80,
-  ];
-  const order = preferred.filter((id) => id < pages.length);
-  for (let id = preferred.length; id < pages.length; id++) order.push(id);
-  if (pages.length > 256) throw new Error("Too many distinct Unicode pages");
-
-  let pool = Buffer.alloc(0);
-  const offsets = [];
-  for (const id of order) {
-    const page = pages[id];
-    // Reuse any already-stored aligned page. Otherwise overlap the tail
-    // with the page's prefix when the two halves have the same contents.
-    let start = pool.indexOf(page);
-    while (start >= 0 && start % pageAlignment) {
-      start = pool.indexOf(page, start + 1);
-    }
-    if (start < 0) {
-      const overlap =
-        pool.length &&
-        pool
-          .subarray(pool.length - pageAlignment)
-          .equals(page.subarray(0, pageAlignment))
-          ? pageAlignment
-          : 0;
-      start = pool.length - overlap;
-      pool = Buffer.concat([pool, page.subarray(overlap)]);
-    }
-    const offset = start / pageAlignment;
-    if (offset > 255) throw new Error("Unicode page offsets no longer fit");
-    offsets[id] = offset;
-  }
-  // Above planes 0 and 1, only U+E0000..U+E0FFF has non-default
-  // properties. The runtime maps these 16 pages just after plane 1.
+  // After excluding the other high planes, masking the page number to
+  // 11 bits maps U+E0000..U+E0FFF immediately after planes 0 and 1.
   if (
-    directory.subarray(0x200, 0xe00).some(Boolean) ||
-    directory.subarray(0xe10).some(Boolean)
+    values.subarray(0x20000, 0xe0000).some(Boolean) ||
+    values.subarray(0xe1000).some(Boolean)
   )
     throw new Error("A non-default Unicode page would be omitted");
-  const compact = Buffer.concat([
-    directory.subarray(0, 0x200),
-    directory.subarray(0xe00, 0xe10),
+  const active = Buffer.concat([
+    values.subarray(0, 0x20000),
+    values.subarray(0xe0000, 0xe1000),
   ]);
-  return { directory: compact.map((id) => offsets[id]), pool };
+  active.fill(alphabetSize - 2, hangulStart, hangulEnd);
+
+  // Only consecutive equal pages share an ID. This lets the decoder
+  // number nonempty runs in order without a list of page offsets.
+  const directory = new Uint8Array(active.length / pageSize);
+  const pages = [Buffer.alloc(pageSize)];
+  for (let i = 0; i < directory.length; i++) {
+    const page = active.subarray(i * pageSize, (i + 1) * pageSize);
+    if (page.equals(pages[0])) continue;
+    const previous = directory[i - 1];
+    if (previous && page.equals(pages[previous])) {
+      directory[i] = previous;
+    } else {
+      if (pages.length >= 256) throw new Error("Page index exceeds one byte");
+      directory[i] = pages.length;
+      pages.push(page);
+    }
+  }
+  return { directory, pool: Buffer.concat(pages) };
 }
 
 // Each index selects four 5-bit properties. The runtime interns a word
@@ -306,7 +269,7 @@ function packBlocks(pool) {
 
 function verify(source, values, packed, words) {
   const { prop, table, dict, pos, data, x } = runInNewContext(
-    source + "\n({ prop, table, dict, pos, data, x });",
+    source + "\n({ prop, table: T, dict: D, pos, data: B, x });",
     { module: { exports: {} } },
     { timeout: 5000 }
   );
@@ -339,22 +302,16 @@ function generate(ranges) {
   checkSimpleRange(tables.forward, alphabet, values);
   const transitions = transitionsFor(tables.forward, alphabet);
   const { directory, pool } = packProperties(values);
-  // The largest predecessor index must still be in bounds when the right
-  // symbol is the initial sentinel. These extra cells default to zero.
-  const sentinel = transitions.length - alphabetSize;
-  const maxPredecessor = Math.max(...transitions.slice(0, alphabetSize));
-  const directoryStart = maxPredecessor * alphabetSize + sentinel + 1;
-  // Store the decoder's probability model in unused padding. The reverse
-  // scan reads each predecessor row at a symbol offset or at the sentinel.
+  // Reserve a zero-filled row for each unsafe predecessor. The decoder's
+  // probability model fits between the real rows and those empty rows.
+  const predecessors = transitions.slice(0, alphabetSize);
+  const directoryStart = (Math.max(...predecessors) + 1) * alphabetSize;
   const modelEnd = modelStart + modelSize;
   if (modelStart < transitions.length || modelEnd > directoryStart)
     throw new Error("Decoder model must fit in transition padding");
-  for (const id of transitions.slice(0, alphabetSize)) {
+  for (const id of predecessors) {
     const row = id * alphabetSize;
-    if (
-      (row < modelEnd && row + alphabetSize > modelStart) ||
-      (row + sentinel >= modelStart && row + sentinel < modelEnd)
-    )
+    if (row < modelEnd && row + alphabetSize > modelStart)
       throw new Error("Reverse lookup overlaps the decoder model");
   }
   // Keep the first block aligned so the decoder can use the low two
@@ -367,44 +324,63 @@ function generate(ranges) {
     directory,
     Buffer.alloc(poolStart - directoryEnd),
   ]);
+  // The first reverse step must consume the last code point. Find an
+  // offset with a clear boundary bit for every predecessor, avoiding the
+  // decoder's scratch bytes and reusing bytes already in the prefix.
+  const sentinel = prefix.findIndex((_, offset) =>
+    predecessors.every((id) => {
+      const at = id * alphabetSize + offset;
+      return (
+        at < prefix.length &&
+        (at < modelStart || at >= modelEnd) &&
+        !(prefix[at] & 1)
+      );
+    })
+  );
+  if (sentinel < 0) throw new Error("No safe reverse sentinel");
   // Encode runs of properties directly. Only the generator materializes
   // this stream. The runtime writes block indices as it decodes the runs.
-  const { end, data, state } = packRuns(Buffer.concat([prefix, pool]));
+  const { end, data, state } = packRuns(
+    Buffer.concat([prefix, pool]),
+    directoryStart,
+    poolStart
+  );
   const { indices, words } = packBlocks(pool);
   const packed = Buffer.concat([prefix, indices]);
   const runtime = path.join(__dirname, "index.js");
   const template = readFileSync(runtime, "utf8");
   const headerEnd = template.indexOf("\n\n");
-  if (headerEnd < 0 || !template.startsWith("const table = new Uint8Array("))
+  if (headerEnd < 0 || !template.startsWith("const T = new Uint8Array("))
     throw new Error("Cannot find the generated header in index.js");
-  const body = template.slice(headerEnd);
-  const lookup = /table\[\d+ \+ \(cp >> 8\)\]/;
-  const hash = /w % \d+/;
-  const model = /table\[\d+ \+ i\]/g;
-  if (
-    !lookup.test(body) ||
-    !hash.test(body) ||
-    (body.match(model) || []).length !== 2 ||
-    !/for \(let end = 0; end < \d+;/.test(body) ||
-    !/right = \d+,/.test(body)
-  ) {
-    throw new Error("Cannot find table bounds in index.js");
+  // T holds transitions, page numbers and indices into the block dictionary
+  // D. B is the encoded stream. Fold the two pool offsets in the decoder's
+  // poolStart + floor((lo - poolStart) / blockSize) into a single addition.
+  const bias = poolStart * (blockSize - 1);
+  const constants = [
+    [/T\[\d+ \+ i\]/g, `T[${modelStart} + i]`],
+    [/hi < \d+;/, `hi < ${end};`],
+    [/if \(lo < \d+\)/, `if (lo < ${poolStart})`],
+    [/lo < \d+ \? v/, `lo < ${directoryStart} ? v`],
+    [/\(lo \+ \d+\) >> 2/, `(lo + ${bias}) >> 2`],
+    [/w % \d+/, `w % ${hashMod}`],
+    [
+      /\d+ \+ T\[\d+ \+ \(\(c >> 7\)/,
+      `${poolStart} + T[${directoryStart} + ((c >> 7)`,
+    ],
+    [/for \(let r = \d+,/, `for (let r = ${sentinel},`],
+  ];
+  let body = template.slice(headerEnd);
+  for (const [pattern, replacement] of constants) {
+    if (!pattern.test(body))
+      throw new Error(`Cannot find runtime constant matching ${pattern}`);
+    body = body.replace(pattern, replacement);
   }
   const source =
-    `const table = new Uint8Array(${packed.length});\n` +
-    `const dict = new Uint32Array(${words.length});\n` +
-    `const base = ${poolStart};\n` +
-    `const data =\n  ${JSON.stringify(data)};\n` +
-    `let x = ${state};` +
-    body
-      .replace(model, `table[${modelStart} + i]`)
-      .replace(lookup, `table[${directoryStart} + (cp >> 8)]`)
-      .replace(hash, `w % ${hashMod}`)
-      .replace(
-        /for \(let end = 0; end < \d+;/,
-        `for (let end = 0; end < ${end};`
-      )
-      .replace(/right = \d+,/, `right = ${sentinel},`);
+    `const T = new Uint8Array(${packed.length});\n` +
+    `const D = new Uint32Array(${words.length});\n` +
+    `const B =\n  ${JSON.stringify(data)};\n` +
+    `let x = ${state},\n  pos = 0;` +
+    body;
   verify(source, values, packed, words);
   if (Buffer.byteLength(source) >= 4000) {
     throw new Error(

@@ -130,6 +130,10 @@ function checkRegressions() {
   ];
   check(hangul.join(""), hangul, "consecutive Hangul pages");
   checkBoundedAPIs(hangul.join(""), hangul, "consecutive Hangul pages");
+  // All four bytes of one dictionary word contain different properties.
+  const block = ["a\u{113d0}", "\u{113d1}\u{113d2}", "\u{113d3}", "b"];
+  check(block.join(""), block, "dictionary byte order");
+  checkBoundedAPIs(block.join(""), block, "dictionary byte order");
   // The four slots in this block are filled by three different runs.
   checkBoundedAPIs(
     "a\u200c\u200d\u200e\u200f\u0300",

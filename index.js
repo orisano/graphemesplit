@@ -1,36 +1,33 @@
-const T = new Uint8Array(6700);
-const D = new Uint32Array(191);
-const B =
-  "qf'#zPW(>aY^UzJ[ti3l%?d>5LbrMPHoxrbg<Ta/k;pa2QB\\g~PnnIMN-SF5PgBA9^H:WMmA>liB8h&fY:I8gUx6b({iQpSE?p@*44P0sa%R_ZI*|V}(/uB{|oTs-IF@5OafCpL1-+V@M'Y>Y`eKKFO_up&z21$d:pZl*.)CRKd*ZJOM_3%hK)ZAPh.:6gpy$6C)EN:DQaduU0z{(kKX&<I2+zjOU=sJGxmrAqXghI}bf.g^7gm6;2bcU)fbQYA4`?&Q,-R@a48syr344h>K~kHa|>*FQ++.*brZ3gJM~h?lo8q4q^T)=a&_sc`~/T*=t21wHuKE?=HTn[7_fdT*Xh+<3G;@dY|?qw_ahHN*&nXxM*QywCqM8*-S6?u8Ty{/3oW~OYe0aRl://T%i3{J9=pdAb=$5RYt_iXY^_1m*'x::pktieq#rtd^Pzk^_BzZVTy-V-%VS`6T(#ISz4a12)~@,=hWyPNC5I,b~b>nZGxGGetDLbO$[~}i/Gcb5jlV%)anl@%IQ&Gr|^IX2RC9[TIOwn->l9sB`d<srW*}2l#UHVLnJ9OfU2E9vzbF=--L^z]icw[}Gf/-UgA}{cV2)V^jV($;~C~RA4rbq=arhcWYu4o*Qab&j3hw(E,eIV,?3V>R:TQ9S>tNma;,AW7iEDM52-)=52~Qv4a;`3RM)/zy5KjpUcz6H~h~K}j~iMZ^rHUi&NaI`)$D.D]/yy$ctpLz[>GY+~%OA4sF4.3sQd5=p+ELnx4W$s3?hxJnd(2<'}.<<r;%`[n]R)&a5n4a7&O0qkn,KSjn-BNF2i|zurZKgv.xi#o^S7qPmy'IJ.N3kE3f'YK?X8M%ZqyjT~8s,_RInbHsxnn`?bKf]Pi$.Q[w4f_Pj8Fx-NjkQ}f~-99nKSZFq$ZBp4)O<,Ss|[W3n5gy]Dd=_iSl%ZLa%|Itm01C*w1N`o5=x}q&/3IOHV^c:iph<xASLDnz6<vi-@\\xYkOl_($:HM$}aNuw7-VNf[j`MR2(=Z%OWE4>IlUv}T>:xXc1(CHk_JsAGVP3h'I^A~~bp@la%'AP7(rog#%QV-gnh9gKTj]G,)43^z1E<`a$1?I3:*b#oTm7,x<wruQ%<9Z7J:yx5RJ%KG^nLt(c-zi{xuM^G/7|bs7%[r>Sb$h4C*37jch_F<.I0qsH5pMHq;H,)FtyofDcx<~*iv_^U=70^ZHw54HD@{UvSqB$rx*D,<pyO)yj#Tbd\\&V|WRD(DK40kc=-|zl$`bq`QIW];>%ka&*-e|,6*+7ULnok6ff5&(dgZkxMFI02ZS/9FFtabry;#WMOaN|t_T::}|N%HSQz70BK17";
-let x = 13000,
+const T = new Uint8Array(6700),
+  D = new Uint32Array(217),
+  B =
+    "FU%*}0VpSWLHfY1`o\"6N0+r,m}w9#p,|ao5nBdH7b^&=AtmL(WF$ia5w|x2'4568?<*v['bi]MNUdHkF$bQHAL)O?8h}dB/(#eHY/[D?I'`2+C?;#D4!#vaE Xd{1yhCD1Ql-pgWE'EQ QpsGcB{!@!f.U,(-;I`:VhHz3h];SC!Ag_8ov#T&kJUVqt~5Gi}l^'?vF)M`em!cQ5Qo$7#wsOsiLn{4tc4CT9ba3?b,HnT}Hejto!mk2>El96plT(1WUi@&klN$Jm!nS~!&jBE]5@C`*&]JD+2,}<3,cR^HmFM]{|.miQam{]cwLXw%9+>PWeYeSr`![\\b*n%MIX%/@@zOi-B61=dxO*6Yb~v1]X}QGGcewS~4`\"3W:2?nZ'F(`rx[ux$E|>O?MS^3nYv\"r7Y+&|Fln>pM<DjrC-[C{SZDGKz_$z,W15ggBw_rqZGYu\"b 7YwAf$]mykrva$>Fs#ul6YDY9d0F>-?)aimokKh{B+=KNcp@X69T^]{}w_Si-PETkbP(l!fEnFM}6yPK/ndM#T(TY*8iw<-8.?ygUjTZER/Uf[8|iSOQ!'HP{pRXkivd*T0eB,WwJuKB[E}Xyz}>N31)\">uZ?F+|B%K+^F/]uSg^|K&.hK3eh[63}6W'36*hmKJPeP;:ZJ1r]!I<qEI1bJy.h{dyFw9gEa_CAP8uR\"=7R|SR{WGXLJlbKI@%fJ{jg aSAUE 5l+D|v]I98meTr`J0>jIn.rJ/?2[.-z=rKi\"j67P@53)eC3`QcH B6YLRS?#I+aZ:zMw7hDyRfM_#B9HkHa?eK1i)#-z]-@KiMQ@8-KB#B)_Em(}}WALT0P*FUV$pTg/%F1>#LJrLGkDowVdUt>+H0kVkg2`>|3I?0D<:i*,~pRcd/%5VM<,IvdZ)peIbGaX:5f8Lu/(]13B*^jb{eeeg3v1v8(d<hMmiIcUG*3tNk%&AOz`!@b;EHq44QFAppa:ma M8yk94]q_j5uSv-g3c8Y=yVJVVD!3Qt^+\"( dN%L@Lq+DhkvNCYx6Lx=$z6[p3sWQ0Q[Eq%:`*k.M{Vi6/bcg35HYhSaGn*GLNWzC+Q'\\7yula/?KKX$I?0K]C$[4P=>LYAKIzB%GM)KT.-3x49}3up%4 __&wO9lnnNU0!F]>%DDTDVuF1%,E3m^NKe=}IIcd[|m_5<8-x+_T u0HWq=A!4N~mP$<Y,gLP/nL_{}NmG8FZ+8RcD(,p|\"|1{62n~A 6wKFshF,GBVW4P:jLHHU,G HMI{Sv%j7yNi(n=?|lvGieB2~H{hK)!;ZrlbEKDtNNe-<t@6B7BC&WlJIo/Rj=)T";
+let x = 42710,
   pos = 0;
 
-function bit(i) {
-  const p = T[266 + i] || 129,
+function read(i) {
+  const p = T[266 + i] || 119,
     q = x >> 8,
     y = (x & 255) < p;
   x -= y ? q * (256 - p) : (q + 1) * p;
   T[266 + i] = p + (((y ? 255 : 3) - p) >> (i < 6 ? 2 : 4));
-  if (x < 1792) x = x * 92 + B.charCodeAt(pos++) - 35;
-  return y;
+  if (x < 1792) x = x * 95 + B.charCodeAt(pos++);
+  return y || i >= 34 ? +y : 2 * read(i + 1) + read(i + 34);
 }
-const read = (i) => (bit(i) ? 1 : 2 * read(i + 1) + bit(i + 34));
 
 for (let hi = 0, k = 0, p; hi < 22540; ) {
-  const v = read(0);
-  let lo = hi + read(v === p ? 15 : 6) - 1;
+  let v = read(0),
+    lo = hi + read(v === p ? 15 : 6) - 1;
   hi = lo + read(24);
   p = v;
   if (lo < 1420) {
     T.fill(lo < 361 ? v : ++k, lo, hi);
     continue;
   }
-  while (lo < hi) {
-    const i = (lo + 4260) >> 2;
-    let w = D[T[i]];
-    do w |= v << ((lo & 3) * 5);
-    while (++lo < hi && lo & 3);
-    let j = (w % 189) + 1;
+  for (; lo < hi; lo++) {
+    const i = (lo + 4260) >> 2,
+      w = D[T[i]] | (v << (lo * 8));
+    let j = (w % 211) + 1;
     while (D[j] && D[j] !== w) j++;
     T[i] = j;
     D[j] = w;
@@ -39,7 +36,7 @@ for (let hi = 0, k = 0, p; hi < 22540; ) {
 function prop(c) {
   if (c >> 17 && c >> 12 !== 224) return 0;
   const i = 1420 + T[361 + ((c >> 7) & 2047)] * 32 + ((c >> 2) & 31),
-    r = (D[T[i]] >> ((c & 3) * 5)) & 31;
+    r = (D[T[i]] >> (c * 8)) & 255;
   return r + (r === 17 && c % 28 !== 16);
 }
 function scan(s, a, m) {

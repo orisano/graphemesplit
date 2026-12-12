@@ -11,10 +11,10 @@ const syllableGroup = 28;
 const alphabetSize = 19;
 const pageSize = 128;
 const blockSize = 4;
-// Leave room for linear probing while keeping dictionary indices in a byte.
-const hashMod = 189;
-const radix = 92;
-const digitStart = 35;
+// Hash into the first 211 nonzero slots. The remaining slots absorb collisions.
+const hashMod = 211;
+const radix = 95;
+const digitStart = 32;
 const scale = 256;
 const lowerBound = 1792;
 const modelStart = 266;
@@ -23,9 +23,10 @@ const modelSize = 68;
 // Exp-Golomb prefix contexts are 0–5 for values, 6–14 and 15–23 for
 // gaps, and 24–33 for lengths. The recursive reader consumes one payload
 // bit per prefix zero as it returns, using the contexts in reverse plus 34.
-// It returns value + 1, so only the gap needs an adjustment at decode time.
+// read() decodes an integer for contexts 0–33 and one bit for 34–67.
+// The integer is value + 1, so only the gap needs an adjustment.
 function packRuns(values, directoryStart, poolStart) {
-  const model = new Uint8Array(modelSize).fill(129);
+  const model = new Uint8Array(modelSize).fill(119);
   const bits = [];
   function writeBit(context, one) {
     const probability = model[context];
@@ -73,8 +74,13 @@ function packRuns(values, directoryStart, poolStart) {
   for (let i = bits.length - 1; i >= 0; i--) {
     const [probability, one] = bits[i];
     const frequency = one ? probability : scale - probability;
+    // Use printable character codes as the digits themselves. Moving the
+    // bias here removes a subtraction from each decoded character.
     const ceiling = radix * (lowerBound / scale) * frequency;
-    while (state >= ceiling) {
+    if (state - digitStart >= ceiling) {
+      state -= digitStart;
+      if (state >= radix * lowerBound)
+        throw new Error("Decoder would skip a required digit");
       digits.push((state % radix) + digitStart);
       state = Math.floor(state / radix);
     }
@@ -244,8 +250,10 @@ function packProperties(values) {
   return { directory, pool: Buffer.concat(pages) };
 }
 
-// Each index selects four 5-bit properties. The runtime interns a word
-// after each nonzero run, so its dictionary must also fit partial words.
+// Each word stores four properties in byte order from least to most significant.
+// JS shifts use only the low five bits of the count, so lo * 8 and c * 8
+// select the same byte as (offset % 4) * 8 on every platform. The runtime
+// interns partial words as it decodes each nonzero code point.
 // Slot zero represents four default properties. Linear probing never wraps.
 function packBlocks(pool) {
   const words = [0];
@@ -255,8 +263,7 @@ function packBlocks(pool) {
     for (let j = 0; j < blockSize; j++) {
       const v = pool[i + j];
       if (!v) continue;
-      word |= v << (5 * j);
-      if (j + 1 < blockSize && v === pool[i + j + 1]) continue;
+      word |= v << (8 * j);
       let id = (word % hashMod) + 1;
       while (words[id] && words[id] !== word) id++;
       if (id > 255) throw new Error("Block dictionary index exceeds one byte");
@@ -376,9 +383,9 @@ function generate(ranges) {
     body = body.replace(pattern, replacement);
   }
   const source =
-    `const T = new Uint8Array(${packed.length});\n` +
-    `const D = new Uint32Array(${words.length});\n` +
-    `const B =\n  ${JSON.stringify(data)};\n` +
+    `const T = new Uint8Array(${packed.length}),\n` +
+    `  D = new Uint32Array(${words.length}),\n` +
+    `  B =\n    ${JSON.stringify(data)};\n` +
     `let x = ${state},\n  pos = 0;` +
     body;
   verify(source, values, packed, words);

@@ -5,7 +5,7 @@ A JavaScript implementation of the Unicode 18.0 grapheme cluster breaking algori
 
 - **Works without `Intl.Segmenter`.** Bundled Unicode 18.0 data keeps grapheme boundaries consistent across JavaScript runtimes.
 - **Table-driven grapheme operations.** Split in either direction, count clusters without allocating substrings, or truncate to a UTF-8 byte budget at a grapheme boundary.
-- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,998 bytes before minification.
+- **Compact JavaScript.** The published `index.js` includes the Unicode property data and transition table in 3,731 bytes before minification.
 
 ## Installation
 
@@ -41,12 +41,12 @@ Omit the cluster limit or pass a negative number to split the whole string. Pass
 
 | Measurement | Bytes |
 | --- | ---: |
-| Published `index.js` before minification, including Unicode data | 3,998 |
-| `index.js` compressed with gzip level 9 | 2,424 |
-| Decoded property and transition tables | 29,030 |
-| Total typed-array backing storage, including the decoder's probability model | 29,103 |
+| Published `index.js` before minification, including Unicode data | 3,731 |
+| `index.js` compressed with gzip level 9 | 2,319 |
+| Decoded property and transition tables | 28,774 |
+| Total typed-array backing storage, including the decoder's probability model | 28,847 |
 
-Identical Unicode pages and matching halves of adjacent pages share storage. Reverse lookups use zero-padded transition rows and reuse the decoded code point for surrogate pairs.
+Identical Unicode pages and matching halves of adjacent pages share storage. The default page reuses the last 256 zero bytes of the page directory. Reverse lookups use zero-padded transition rows and reuse the decoded code point for surrogate pairs.
 
 Unbounded splitting uses a fast path for text through U+02FF when it contains no CRLF pair. With a positive limit, reverse splitting scans back to a boundary where it can restart the forward scanner, then returns the requested tail. Context-sensitive runs, such as consecutive regional indicators, can require scanning a longer suffix.
 
@@ -56,15 +56,15 @@ Measured on an Apple M4 with Node.js 26.12.0 and ICU 78.3. Times are medians in 
 
 | Input | UTF-16 units | `split` (µs) | `splitReverse` (µs) | `Intl.Segmenter` (µs) | Intl / `split` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Short ASCII | 16 | 0.08 | 0.07 | 1.47 | 18.8× |
-| ASCII | 4,866 | 3.31 | 3.28 | 182.61 | 55.2× |
-| Latin | 4,002 | 11.46 | 11.44 | 145.86 | 12.7× |
-| CRLF | 3,842 | 44.69 | 44.50 | 134.32 | 3.0× |
-| Japanese | 3,842 | 48.14 | 47.77 | 193.73 | 4.0× |
-| Combining marks | 2,552 | 27.26 | 26.43 | 86.38 | 3.2× |
-| Emoji | 5,942 | 28.84 | 28.84 | 79.75 | 2.8× |
-| Mixed | 4,602 | 35.01 | 33.98 | 100.29 | 2.9× |
-| Regional indicator run | 4,100 | 19.02 | 18.47 | 60.22 | 3.2× |
+| Short ASCII | 16 | 0.07 | 0.06 | 1.40 | 20.0× |
+| ASCII | 4,866 | 3.09 | 3.12 | 184.74 | 59.9× |
+| Latin | 4,002 | 11.76 | 11.65 | 148.03 | 12.6× |
+| CRLF | 3,842 | 45.98 | 44.36 | 134.43 | 2.9× |
+| Japanese | 3,842 | 46.43 | 46.57 | 200.00 | 4.3× |
+| Combining marks | 2,552 | 26.88 | 26.44 | 87.39 | 3.3× |
+| Emoji | 5,942 | 29.50 | 29.63 | 81.58 | 2.8× |
+| Mixed | 4,602 | 34.27 | 35.84 | 98.21 | 2.9× |
+| Regional indicator run | 4,100 | 18.09 | 18.44 | 60.23 | 3.3× |
 
 Run `node benchmark.js` to reproduce the comparison.
 

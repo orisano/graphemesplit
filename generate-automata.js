@@ -14,26 +14,30 @@ const pageAlignment = pageSize / 2;
 const radix = 92;
 const digitStart = 35;
 const scale = 256;
-const lowerBound = 65536;
+const lowerBound = 5120;
 
-// The decoder reads unsigned Exp-Golomb integers. Each field has a separate
-// model for the prefix width, and the payload bits share model 0. The
-// recursive runtime reader consumes one payload bit per prefix zero as it
-// returns, adding 2^width - 1 to the payload.
+// Exp-Golomb prefix contexts are 0–7 for values, 10–23 for gaps and
+// 24–35 for lengths. The recursive reader consumes one payload bit per
+// prefix zero as it returns, using the same contexts in reverse plus 36.
 function packRuns(values) {
-  const model = new Uint8Array(73).fill(128);
+  const model = new Uint8Array(73).fill(112);
   const bits = [];
   function writeBit(context, one) {
     const probability = model[context];
     bits.push([probability, one]);
-    model[context] += ((one ? scale : 15) - probability) >> 4;
+    // The values (page IDs, symbols and transitions) change distribution
+    // across sections. Adapt faster for their prefix bits.
+    model[context] += ((one ? 255 : 7) - probability) >> (context < 8 ? 2 : 4);
   }
-  function writeNumber(value, context) {
+  function writeNumber(value, context, capacity) {
     const binary = (value + 1).toString(2);
     const width = binary.length - 1;
+    if (width >= capacity)
+      throw new Error("Value exceeds the available coding contexts");
     for (let i = 0; i < width; i++) writeBit(context + i, false);
     writeBit(context + width, true);
-    for (const bit of binary.slice(1)) writeBit(0, bit === "1");
+    for (let i = 1; i <= width; i++)
+      writeBit(context + 36 + width - i, binary[i] === "1");
   }
 
   let end = 0;
@@ -42,9 +46,9 @@ function packRuns(values) {
     let next = start + 1;
     while (values[next] === value) next++;
     if (value) {
-      writeNumber(start - end, 1);
-      writeNumber(next - start - 1, 25);
-      writeNumber(value - 1, 49);
+      writeNumber(start - end, 10, 14);
+      writeNumber(next - start - 1, 24, 12);
+      writeNumber(value - 1, 0, 8);
       end = next;
     }
     start = next;
@@ -253,22 +257,24 @@ function packProperties(values) {
     if (offset > 255) throw new Error("Unicode page offsets no longer fit");
     offsets[id] = offset;
   }
-  return Buffer.concat([directory.map((id) => offsets[id]), pool]);
+  return { directory: directory.map((id) => offsets[id]), pool };
 }
 
-function verify(source, values, transitions) {
-  const { property, forward } = runInNewContext(
-    source + "\n({ property, forward });",
+function verify(source, values, packed) {
+  const { property, symbols, model, cursor, data, state } = runInNewContext(
+    source + "\n({ property, symbols, model, cursor, data, state });",
     { module: { exports: {} } },
     { timeout: 5000 }
   );
+  if (cursor !== data.length || state !== lowerBound)
+    throw new Error("Decoder did not consume the packed stream exactly");
+  if (!packed.equals(symbols))
+    throw new Error("Decoded tables differ from the packed tables");
+  if (symbols.byteLength + model.byteLength > 29267)
+    throw new Error("Decoded tables must fit in 29,267 bytes");
   for (let code = 0; code < values.length; code++) {
     if (property(code) !== values[code])
       throw new Error(`Property mismatch at U+${code.toString(16)}`);
-  }
-  for (const [index, value] of transitions.entries()) {
-    if ((forward[index] || 0) !== value)
-      throw new Error(`Transition mismatch at slot ${index}`);
   }
 }
 
@@ -282,42 +288,53 @@ function generate(ranges) {
   const { alphabet, values } = symbolsFor(ranges, tables.masks);
   checkSimpleRange(tables.forward, alphabet, values);
   const transitions = transitionsFor(tables.forward, alphabet);
-  const properties = packProperties(values);
-  const packed = Buffer.concat([properties, Buffer.from(transitions)]);
-  const { end, data, state } = packRuns(packed);
+  const { directory, pool } = packProperties(values);
   // The largest predecessor index must still be in bounds when the right
   // symbol is the initial sentinel. These extra cells default to zero.
   const sentinel = transitions.length - alphabetSize;
   const maxPredecessor = Math.max(...transitions.slice(0, alphabetSize));
-  const capacity =
-    properties.length + maxPredecessor * alphabetSize + sentinel + 1;
+  const directoryStart = maxPredecessor * alphabetSize + sentinel + 1;
+  // The all-zero default page can share the last 256 bytes of the directory.
+  // Keep all other page offsets unchanged by moving the base back one page.
+  const poolStart = directoryStart + directory.length - pageSize;
+  if (
+    directory.subarray(-pageSize).some(Boolean) ||
+    pool.subarray(0, pageSize).some(Boolean)
+  )
+    throw new Error("Default page cannot overlap the directory");
+  const packed = Buffer.concat([
+    Buffer.from(transitions),
+    Buffer.alloc(directoryStart - transitions.length),
+    directory,
+    pool.subarray(pageSize),
+  ]);
+  const { end, data, state } = packRuns(packed);
   const runtime = path.join(__dirname, "index.js");
   const template = readFileSync(runtime, "utf8");
   const headerEnd = template.indexOf("\n\n");
   if (headerEnd < 0 || !template.startsWith("const symbols = new Uint8Array("))
     throw new Error("Cannot find the generated header in index.js");
   const body = template.slice(headerEnd);
+  const lookup = /symbols\[\d+ \+ \(symbols\[\d+ \+ /;
   if (
+    !lookup.test(body) ||
     !/for \(let end = 0; end < \d+;/.test(body) ||
     !/let right = \d+,/.test(body)
   ) {
     throw new Error("Cannot find table bounds in index.js");
   }
   const source =
-    `const symbols = new Uint8Array(${capacity});\n` +
+    `const symbols = new Uint8Array(${packed.length});\n` +
     `const data =\n  ${JSON.stringify(data)};\n` +
-    `let state = ${state};\n` +
-    `const forward = symbols.subarray(${properties.length});` +
+    `let state = ${state};` +
     body
+      .replace(lookup, `symbols[${poolStart} + (symbols[${directoryStart} + `)
       .replace(
         /for \(let end = 0; end < \d+;/,
         `for (let end = 0; end < ${end};`
       )
       .replace(/let right = \d+,/, `let right = ${sentinel},`);
-  verify(source, values, transitions);
-  // Include the decoder's 73-byte probability model.
-  if (capacity + 73 > 29267)
-    throw new Error("Decoded tables must fit in 29,267 bytes");
+  verify(source, values, packed);
   if (Buffer.byteLength(source) >= 4000) {
     throw new Error(
       "index.js must stay below 4,000 bytes including Unicode data"

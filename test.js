@@ -91,6 +91,13 @@ function checkRegressions() {
   );
   const simple = "xé\r\nŁ";
   checkBoundedAPIs(simple, ["x", "é", "\r\n", "Ł"], "simple-range CRLF");
+  // Plane 16's directory entries double as the default property page.
+  const plane16 = ["\u{100000}\u{E0100}", "\u{10FFFF}\u0300"];
+  checkBoundedAPIs(
+    plane16.join(""),
+    plane16,
+    "shared page at both ends of plane 16"
+  );
   for (const limit of [-1, -2]) {
     assert.deepStrictEqual(split(simple, limit), split(simple));
     assert.deepStrictEqual(split("a👩🏽‍✈️", limit), ["a", "👩🏽‍✈️"]);
